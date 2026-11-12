@@ -54,6 +54,8 @@ CREATE TABLE IF NOT EXISTS materials (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+ALTER TABLE materials ADD COLUMN IF NOT EXISTS engagement TEXT;   -- 原始互动数，如「HN 356 分 · 248 评论」
+ALTER TABLE materials ADD COLUMN IF NOT EXISTS keywords TEXT;     -- 关键词，「、」分隔
 CREATE UNIQUE INDEX IF NOT EXISTS ux_materials_url ON materials(url_norm) WHERE url_norm IS NOT NULL;
 CREATE INDEX IF NOT EXISTS ix_materials_stage ON materials(stage, created_at);
 
@@ -68,11 +70,11 @@ CREATE INDEX IF NOT EXISTS ix_stats_session ON collect_stats(session);
 CREATE TABLE IF NOT EXISTS topics (
   id TEXT PRIMARY KEY,                 -- T20261028-01
   session TEXT,                        -- 早场/晚场/指定
-  origin TEXT,                         -- 热点/指定/日历
+  origin TEXT,                         -- 热点/日历/手工/指定
   title TEXT,
   reasons JSONB DEFAULT '[]',
   material_ids JSONB DEFAULT '[]',
-  links JSONB DEFAULT '[]',             -- [{author,time,url}] 第一条为主素材
+  links JSONB DEFAULT '[]',             -- [{author,platform,title,time,url}] 第一条为主素材
   cluster_key TEXT,
   score REAL,
   grade TEXT,
@@ -82,7 +84,7 @@ CREATE TABLE IF NOT EXISTS topics (
   style TEXT,
   opinion TEXT,
   official JSONB DEFAULT '{}',          -- {dir, docs:[], videos:[]}
-  status TEXT NOT NULL DEFAULT '推荐',   -- 待补全/推荐/生成中/已出稿/已作废/失败
+  status TEXT NOT NULL DEFAULT '待推荐', -- 待推荐/已推荐/写稿/已出稿/作废
   pushed_at TIMESTAMPTZ,
   note TEXT,
   event_date DATE,
@@ -90,16 +92,17 @@ CREATE TABLE IF NOT EXISTS topics (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+ALTER TABLE topics ADD COLUMN IF NOT EXISTS card_count INT NOT NULL DEFAULT 0;  -- 上过几次选题卡
+ALTER TABLE topics ADD COLUMN IF NOT EXISTS held_at TIMESTAMPTZ;                -- 移入待选的时间
 
-CREATE TABLE IF NOT EXISTS calendar (
-  id BIGSERIAL PRIMARY KEY,
-  event_date DATE NOT NULL,
-  event TEXT NOT NULL,
-  brand TEXT,
-  url TEXT,
-  note TEXT,
-  used BOOLEAN DEFAULT FALSE
-);
+ALTER TABLE topics ADD COLUMN IF NOT EXISTS low_score_since TIMESTAMPTZ;
+ALTER TABLE topics ADD COLUMN IF NOT EXISTS region TEXT;   -- overseas / domestic（只在库里，不进腾讯文档）
+ALTER TABLE topics ADD COLUMN IF NOT EXISTS bucket TEXT;   -- hot/review/tech/biz/opinion/funding
+ALTER TABLE topics ADD COLUMN IF NOT EXISTS tier TEXT;     -- P1..P4，早 8 卡热点区先按它排
+ALTER TABLE topics ALTER COLUMN status SET DEFAULT '待推荐';
+UPDATE topics SET held_at=coalesce(held_at,updated_at) WHERE status='待选';
+UPDATE topics SET status=CASE status WHEN '推荐' THEN '待推荐' WHEN '待选' THEN '已推荐'
+  WHEN '生成中' THEN '写稿' WHEN '已作废' THEN '作废' WHEN '失败' THEN '已推荐' ELSE status END;
 
 CREATE TABLE IF NOT EXISTS drafts (
   id TEXT PRIMARY KEY,                 -- T20261028-01-长文
@@ -107,15 +110,12 @@ CREATE TABLE IF NOT EXISTS drafts (
   dtype TEXT NOT NULL,                 -- 快讯/长文/图文
   style TEXT,
   title TEXT,
-  mowen_note_id TEXT,
-  mowen_url TEXT,
-  version INT NOT NULL DEFAULT 1,
-  version_label TEXT NOT NULL DEFAULT '草稿1',
-  status TEXT NOT NULL DEFAULT '待确认',  -- 待确认/待修改/修改中/确认/已定稿/放弃/已放弃/失败
-  revise_note TEXT,
+  version INT NOT NULL DEFAULT 1,      -- 1→v0.1 … 9→v0.9，10→v0.91 … 18→v0.99
+  version_label TEXT NOT NULL DEFAULT 'v0.1',   -- 定稿后 V1.0
+  status TEXT NOT NULL DEFAULT '待确认',  -- 待确认/修改中/已定稿/已放弃
+  revise_note TEXT,                    -- 改稿中的建议；改稿失败时保留，下次拉取自动重试
   words INT, image_slots INT,
   check_result TEXT,
-  last_seen_updated BIGINT,            -- 墨问 updated_at，用来判断你有没有改过
   final_doc_id TEXT, final_url TEXT,
   note TEXT,
   sheet_record_id TEXT,
@@ -123,6 +123,14 @@ CREATE TABLE IF NOT EXISTS drafts (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   expires_at TIMESTAMPTZ
 );
+ALTER TABLE drafts ADD COLUMN IF NOT EXISTS page_id TEXT;      -- 活页草稿页
+ALTER TABLE drafts ADD COLUMN IF NOT EXISTS page_url TEXT;
+ALTER TABLE drafts ADD COLUMN IF NOT EXISTS pushes JSONB NOT NULL DEFAULT '[]';  -- [{target,status,url,error,at}]
+
+ALTER TABLE drafts ADD COLUMN IF NOT EXISTS opinion TEXT;
+ALTER TABLE drafts ADD COLUMN IF NOT EXISTS topic_remark TEXT;
+ALTER TABLE drafts ADD COLUMN IF NOT EXISTS finalized_at TIMESTAMPTZ;
+ALTER TABLE drafts ADD COLUMN IF NOT EXISTS publish_status TEXT NOT NULL DEFAULT '未发布';
 
 CREATE TABLE IF NOT EXISTS draft_versions (
   id BIGSERIAL PRIMARY KEY,
@@ -131,7 +139,6 @@ CREATE TABLE IF NOT EXISTS draft_versions (
   label TEXT,
   md TEXT,                             -- 正文 Markdown（不含附录）
   appendix_md TEXT,
-  atom JSONB,
   fact_base TEXT,
   check_json JSONB,
   change_log JSONB,
@@ -147,19 +154,28 @@ CREATE TABLE IF NOT EXISTS notices (
   channel TEXT
 );
 
-CREATE TABLE IF NOT EXISTS quota (
-  day DATE NOT NULL,
-  api TEXT NOT NULL,
-  n INT NOT NULL DEFAULT 0,
-  PRIMARY KEY (day, api)
-);
-
 CREATE TABLE IF NOT EXISTS job_runs (
   id BIGSERIAL PRIMARY KEY,
   job TEXT, params JSONB, ok BOOLEAN, summary JSONB, error TEXT,
   started_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   finished_at TIMESTAMPTZ
 );
+
+CREATE TABLE IF NOT EXISTS monitor_logs (
+  id BIGSERIAL PRIMARY KEY,
+  category TEXT NOT NULL,
+  operation TEXT NOT NULL,
+  session TEXT,
+  object_name TEXT,
+  object_url TEXT,
+  error_type TEXT,
+  error TEXT NOT NULL,
+  retries INT NOT NULL DEFAULT 0,
+  notice_id BIGINT,
+  sheet_record_id TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS ix_monitor_pending ON monitor_logs(sheet_record_id,created_at);
 """
 
 

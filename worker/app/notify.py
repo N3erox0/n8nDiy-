@@ -1,6 +1,7 @@
 """提醒：先记进 notices 表，任务结束时统一刷到活页「改稿台」发一个新版本 → 服务号推送。
 
 只发标题和链接，不发正文。同一任务里的多条提醒合并成一次推送。
+草稿类提醒（新草稿、改稿、定稿）草稿页自己会推送，改稿台只静默更新，不再推第二遍。
 """
 from __future__ import annotations
 
@@ -12,6 +13,7 @@ from .util import short
 log = logging.getLogger("notify")
 
 ACTIVE = ("待确认", "待修改", "修改中", "确认", "放弃")
+QUIET_KINDS = ("新草稿", "改稿", "定稿")
 
 
 def add(c, kind: str, title: str, url: str | None = None, body: str = "") -> None:
@@ -20,7 +22,7 @@ def add(c, kind: str, title: str, url: str | None = None, body: str = "") -> Non
 
 def active_drafts(c) -> list[dict]:
     return c.execute(
-        "SELECT id,title,version_label,status,mowen_url FROM drafts WHERE status = ANY(%s) "
+        "SELECT id,title,dtype,version_label,status,page_url FROM drafts WHERE status = ANY(%s) "
         "ORDER BY created_at DESC LIMIT 30", (list(ACTIVE),)).fetchall()
 
 
@@ -35,7 +37,8 @@ def flush(c, board: Board | None = None) -> int:
         return 0
     recent = c.execute("SELECT kind,title,url,created_at FROM notices ORDER BY id DESC LIMIT 10").fetchall()
     note = pending[-1]["title"] if len(pending) == 1 else f"{len(pending)} 条新提醒"
-    board.publish_desk(recent, active_drafts(c), note=short(note, 20), quiet=False)
+    quiet = all(p["kind"] in QUIET_KINDS for p in pending)
+    board.publish_desk(recent, active_drafts(c), note=short(note, 20), quiet=quiet)
     c.execute("UPDATE notices SET sent_at=now(), channel='livepage' WHERE id = ANY(%s)",
               ([p["id"] for p in pending],))
     return len(pending)

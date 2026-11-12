@@ -41,11 +41,12 @@ class LivePage(TDocs):
                 return p
         return None
 
-    def publish(self, markdown: str, *, proposal_id: str | None = None, title: str | None = None,
-                folder_id: str | None = None, note: str = "", quiet: bool = False) -> dict:
-        """发布一个新版本。返回 {proposal_id, version_id, status, url, ...}。
+    def publish(self, content: str, *, proposal_id: str | None = None, title: str | None = None,
+                folder_id: str | None = None, note: str = "", quiet: bool = False,
+                filename: str = "index.md") -> dict:
+        """发布一个新版本（filename=index.md 或 index.html）。返回 {proposal_id, version_id, status, url, ...}。
         quiet=False 时，审核通过上线后会按自动推送开关推到服务号。"""
-        args: dict[str, Any] = {"filename": "index.md", "content": markdown, "quiet": quiet}
+        args: dict[str, Any] = {"filename": filename, "content": content, "quiet": quiet}
         if proposal_id:
             args["proposal_id"] = proposal_id
             if title:
@@ -62,6 +63,37 @@ class LivePage(TDocs):
                  members_only: bool = True) -> dict:
         return self.call("set_form", {"proposal_id": proposal_id, "table": table, "title": title[:40],
                                       "fields": fields, "members_only": members_only})
+
+    def tables(self, proposal_id: str) -> dict[str, dict]:
+        """页面上挂的数据表：{表名: {revision, columns, append_open, members_only, form, ...}}（10-30 实测结构）。"""
+        res = self.call("get_data", {"proposal_id": proposal_id})
+        return {t.get("table") or t.get("name"): t for t in res.get("tables") or [] if t.get("table") or t.get("name")}
+
+    def ensure_append_table(self, proposal_id: str, table: str, columns: list[str]) -> dict:
+        """建一张只收写回的数据表（页面里自己画按钮，POST ./_data/<table>）。已有就只确保开关。
+        不用 set_form：set_form 会在页面上多出一个平台表单按钮。"""
+        have = self.tables(proposal_id).get(table)
+        args: dict[str, Any] = {"proposal_id": proposal_id, "table": table, "append_open": True, "members_only": True}
+        if have is None:
+            args.update(revision=0, csv=",".join(columns) + "\n")
+        else:
+            current = [str(x.get("name") or x.get("title") or x) if isinstance(x, dict) else str(x)
+                       for x in (have.get("columns") or [])]
+            missing = [x for x in columns if x not in current]
+            if not missing and have.get("append_open") and have.get("members_only") and not have.get("form"):
+                return have
+            args["revision"] = int(have.get("revision") or 0)
+            if missing:
+                args["csv"] = ",".join(current + missing) + "\n"
+        return self.call("set_data", args)
+
+    def drop_table(self, proposal_id: str, table: str) -> bool:
+        have = self.tables(proposal_id).get(table)
+        if have is None:
+            return False
+        self.call("set_data", {"proposal_id": proposal_id, "table": table, "delete": True,
+                               "revision": int(have.get("revision") or 0)})
+        return True
 
     def rows(self, proposal_id: str, table: str, since: str | None = None, limit: int = 200) -> tuple[list[dict], str | None]:
         """读表单新提交（since 之后，时间正序）。返回（行列表, 下次用的 since）。"""

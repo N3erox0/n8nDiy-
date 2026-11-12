@@ -20,7 +20,7 @@ say "1/7 密钥文件"
 mkdir -p "$SEC/worker"
 chmod 700 "$SEC" "$SEC/worker"
 if [[ ! -f "$WSEC" ]]; then
-  printf 'DEEPSEEK_API_KEY=\nTDOCS_MCP_TOKEN=\nMOWEN_API_KEY=\nLIVEPAGE_TOKEN=\nTDOCS_SPACE_NAME=自动工作流\n' > "$WSEC"
+  printf 'DEEPSEEK_API_KEY=\nTDOCS_MCP_TOKEN=\nX_API_KEY=\nLIVEPAGE_TOKEN=\nTDOCS_SPACE_NAME=自动工作流\nTDOC_TOPIC_SHEET_URL=\n' > "$WSEC"
   chmod 600 "$WSEC"
   echo "已建 $WSEC，请运行 cf-secret 填写 token"
 fi
@@ -70,6 +70,9 @@ $DC exec -T n8n n8n import:workflow --separate --input=/workflows
 for f in n8n/workflows/*.json; do
   id=$(python3 -c "import json,sys;print(json.load(open(sys.argv[1]))['id'])" "$f")
   $DC exec -T n8n n8n publish:workflow --id="$id" >/dev/null && echo "已发布 $(basename "$f")"
+done
+for id in $(python3 tools/build_workflows.py --retired); do
+  $DC exec -T n8n n8n unpublish:workflow --id="$id" >/dev/null 2>&1 && echo "已下线 $id" || true
 done
 $DC restart n8n
 wait_url http://127.0.0.1:5678/healthz

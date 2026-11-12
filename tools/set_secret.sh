@@ -27,15 +27,16 @@ ask() {  # ask KEY "说明" [show]
 }
 
 echo "== 填写密钥（直接回车跳过）=="
-ask DEEPSEEK_API_KEY  "1/5 DeepSeek API Key（platform.deepseek.com → API Keys）"
-ask TDOCS_MCP_TOKEN   "2/5 腾讯文档 MCP Token（docs.qq.com/open/document/mcp/get-token/）"
-ask MOWEN_API_KEY     "3/5 墨问 API Key（小程序 → 我的 → 开发者选项 → 我的 API Key）"
-ask LIVEPAGE_TOKEN    "4/5 活页令牌 sk-space-…（space.24haowan.com/app/tokens）"
-ask TDOCS_SPACE_NAME  "5/5 腾讯文档空间名" show
+ask DEEPSEEK_API_KEY     "1/6 DeepSeek API Key（platform.deepseek.com → API Keys）"
+ask TDOCS_MCP_TOKEN      "2/6 腾讯文档 MCP Token（docs.qq.com/open/document/mcp/get-token/）"
+ask X_API_KEY            "3/6 X 采集 Key（twitterapi.io → Dashboard → API Key；不填则 X 源记失败）"
+ask LIVEPAGE_TOKEN       "4/6 活页令牌 sk-space-…（space.24haowan.com/app/tokens）"
+ask TDOCS_SPACE_NAME     "5/6 腾讯文档空间名" show
+ask TDOC_TOPIC_SHEET_URL "6/6 选题登记子表直达链接（腾讯文档打开《内容工厂总表》的「选题登记」子表，复制地址栏 URL；不填则跳空间页）" show
 chmod 600 "$F"
 echo
 echo "== 当前状态 =="
-for k in DEEPSEEK_API_KEY TDOCS_MCP_TOKEN MOWEN_API_KEY LIVEPAGE_TOKEN; do
+for k in DEEPSEEK_API_KEY TDOCS_MCP_TOKEN X_API_KEY LIVEPAGE_TOKEN TDOC_TOPIC_SHEET_URL; do
   v=$(grep -E "^${k}=" "$F" | head -1 | cut -d= -f2- || true)
   printf "  %-18s %s\n" "$k" "$([ -n "$v" ] && echo "已填(${#v}位)" || echo 未填)"
 done

@@ -17,46 +17,43 @@ from .clients.tdocs import TDocs, TDocsError, pick_id, pick_url
 
 log = logging.getLogger("tdocs")
 
-FOLDERS = ["素材文件夹", "素材文件夹/订阅", "素材文件夹/手工", "素材文件夹/官方原件", "选题卡", "发稿文件夹", "规则备忘"]
+FOLDERS = ["素材文件夹", "素材文件夹/订阅", "素材文件夹/手工", "素材文件夹/官方素材", "选题卡",
+           "草稿箱", "发稿箱", "规则备忘", "规则备忘/修改记录", "规则备忘/写作回顾"]
+LAYOUT_VERSION = 2
 
-SRC_TYPES = ["官方", "媒体", "公众号", "X", "关键词", "链接入表", "手工转存"]
+SRC_TYPES = ["官方", "媒体", "公众号", "X", "关键词", "链接入表", "手工转存", "手工录入"]
 DTYPES = ["快讯", "长文", "图文"]
-STYLES = ["官方资讯", "观点金句"]
-DRAFT_STATUS = ["待确认", "待修改", "修改中", "确认", "已定稿", "放弃", "已放弃", "失败"]
+TOPIC_STATUS = ["待推荐", "已推荐", "写稿", "已出稿", "作废"]
+PUBLISH_STATUS = ["未发布", "已定稿", "已发布"]
 
 # 字段类型：text / number / checkbox / single / multi / url
 F = tuple[str, str] | tuple[str, str, list[str]]
+LOG_FIELDS: list[F] = [("发生时间", "text"), ("环节", "text"), ("场次/任务ID", "text"), ("对象名称", "text"),
+                       ("对象链接", "url"), ("操作", "text"), ("错误类型", "text"), ("失败原因", "text"),
+                       ("重试次数", "number"), ("活页提醒状态", "text"), ("记录时间", "text")]
 WORKBOOKS: dict[str, dict[str, list[F]]] = {
-    "素材收集表": {
-        "素材收集": [("素材ID", "text"), ("来源类型", "single", SRC_TYPES), ("原文链接", "url"), ("平台", "text"),
-                 ("发布人", "text"), ("发布时间", "text"), ("标题", "text"), ("摘要", "text"), ("事实", "text"),
-                 ("观点/金句", "text"), ("重点素材", "checkbox"), ("品牌", "text"), ("主题", "text"),
-                 ("事实密度分", "number"), ("热度", "text"), ("素材文档", "url"), ("本地备份", "text"),
-                 ("状态", "single", ["待补全", "候选", "已用", "失效"]), ("选题ID", "text"), ("备注", "text")],
-        "采集统计": [("场次", "text"), ("组", "text"), ("源", "text"), ("方式", "text"),
-                 ("状态", "single", ["成功", "失败", "无更新"]), ("条目数", "number"), ("本窗口新条目", "number"),
-                 ("入库数", "number"), ("失败原因", "text"), ("耗时(秒)", "number")],
-    },
-    "选题登记表": {
-        "选题登记": [("选题ID", "text"), ("场次", "text"), ("选题来源", "single", ["热点", "指定", "日历"]),
+    "内容工厂总表": {
+        "素材收集": [("标题", "text"), ("来源类型", "single", SRC_TYPES), ("原文链接", "url"), ("平台", "text"),
+                 ("发布人", "text"), ("发布时间", "text"), ("摘要", "text"), ("事实", "text"),
+                 ("观点/金句", "text"), ("品牌", "text"), ("主题", "text"), ("事实密度分", "number"),
+                 ("热度", "text"), ("素材文档", "url"),
+                 ("状态", "single", ["待补全", "丢弃", "候选", "已用", "失效"]), ("备注", "text")],
+        "选题登记": [("场次", "text"), ("选题来源", "single", ["热点", "指定", "日历", "手工"]),
                  ("选题标题", "text"), ("理由", "text"), ("素材链接", "text"), ("选题分", "number"),
-                 ("等级", "single", ["A", "B", "C"]), ("是否上卡", "checkbox"), ("确认", "checkbox"),
-                 ("生文类型", "multi", DTYPES), ("文风", "single", STYLES), ("我的观点", "text"),
-                 ("官方原件", "url"), ("状态", "single", ["推荐", "生成中", "已出稿", "已作废", "失败"]),
-                 ("推送时间", "text"), ("备注", "text")],
-        "选题日历": [("事件日期", "text"), ("事件", "text"), ("品牌·产品", "text"), ("官方链接", "url"),
-                 ("备注", "text")],
+                 ("等级", "single", ["A", "B", "C"]), ("是否上卡", "checkbox"), ("主题", "text"),
+                 ("品牌", "text"), ("官方原件", "url"), ("状态", "single", TOPIC_STATUS), ("备注", "text")],
+        "选题日历": [("事件日期", "text"), ("事件时间", "text"), ("事件", "text"), ("品牌·产品", "text"),
+                 ("官方链接", "url"), ("备注", "text")],
+        "发文登记": [("标题", "text"), ("稿ID", "url"), ("选题ID", "text"), ("类型", "single", DTYPES),
+                 ("字数", "number"), ("状态", "single", PUBLISH_STATUS), ("定稿时间", "text"),
+                 ("定稿链接", "url"), ("发布渠道", "text"), ("发布时间", "text"), ("发布链接", "url"),
+                 ("24h阅读", "number"), ("推送渠道", "text"), ("推送链接", "text")],
     },
-    "发文登记表": {
-        "发文登记": [("稿ID", "text"), ("选题ID", "text"), ("标题", "text"), ("类型", "single", DTYPES),
-                 ("文风", "single", STYLES), ("版本", "single", ["草稿1", "草稿2", "草稿3", "定稿"]),
-                 ("墨问链接", "url"), ("墨问笔记ID", "text"), ("字数", "number"), ("配图位数", "number"),
-                 ("核对结果", "text"), ("修改意见", "text"), ("状态", "single", DRAFT_STATUS),
-                 ("生成时间", "text"), ("过期时间", "text"), ("定稿链接", "url"), ("发布渠道", "text"),
-                 ("发布时间", "text"), ("发布链接", "url"), ("24h阅读", "number")],
-    },
+    "监控日志记录表": {name: LOG_FIELDS for name in ("订阅采集", "活页推送", "草稿生成", "定稿转存")},
 }
 TABLE_BOOK = {t: book for book, tables in WORKBOOKS.items() for t in tables}
+NEW_FIELDS = {"选题登记.主题", "选题登记.品牌", "选题日历.事件时间", "发文登记.推送渠道", "发文登记.推送链接"}
+BUSINESS_TABLES = ("素材收集", "选题登记", "选题日历", "发文登记")
 
 
 def _ftype(f: F) -> str:
@@ -164,14 +161,67 @@ class Space:
             raise TDocsError(f"没找到知识库空间「{name}」，请在腾讯文档里建一个同名空间")
         if self.layout.get("space_id") != sid:
             self.layout = {"space_id": sid}
+        if self.layout.get("layout_version", 1) < LAYOUT_VERSION and not self.layout.get("legacy_sheets"):
+            current = self.layout.get("sheets") or {}
+            legacy = {t: current[t] for t in BUSINESS_TABLES if t in current}
+            if legacy:
+                self.layout["legacy_sheets"] = legacy
+                for t in legacy:
+                    self.layout["sheets"].pop(t, None)
+                self.layout["sheets_ok"] = False
+                self.save()
         for path in FOLDERS:
             self.ensure_folder(path)
         for book in WORKBOOKS:
             self._ensure_workbook(book)
+            self._add_new_fields(book)
+            self._sync_options(book)
         self.layout["sheets_ok"] = True
+        if self.layout.get("layout_version", 1) < LAYOUT_VERSION:
+            self._migrate_records()
+            self.layout["layout_version"] = LAYOUT_VERSION
         self.save()
         return {"space_id": sid, "folders": len(self.layout.get("folders", {})),
                 "sheets": {t: v.get("url") for t, v in (self.layout.get("sheets") or {}).items()}}
+
+    def _migrate_records(self) -> None:
+        """旧工作簿保留原样；业务行复制到总表，并换绑数据库里的记录 ID。"""
+        done = set(self.layout.setdefault("migrated_tables", []))
+        owners = {"素材收集": "materials", "选题登记": "topics", "发文登记": "drafts"}
+        for table, old_sh in (self.layout.get("legacy_sheets") or {}).items():
+            if table in done:
+                continue
+            records = self.td.sheet_list_records(old_sh["file_id"], old_sh["sheet_id"])
+            mapping = self.layout.setdefault("migration_map", {}).setdefault(table, {})
+            for r in records:
+                old_id = r.get("record_id")
+                if not old_id:
+                    raise TDocsError(f"迁移{table}时遇到没有记录 ID 的行")
+                v = decode(r.get("field_values") or [])
+                if table == "选题登记":
+                    v["状态"] = {"推荐": "待推荐", "待选": "已推荐", "生成中": "写稿",
+                                  "已出稿": "已出稿", "已作废": "作废", "失败": "已推荐"}.get(first(v.get("状态")), "待推荐")
+                elif table == "发文登记":
+                    finalized = first(v.get("状态")) == "已定稿"
+                    v["状态"] = "已定稿" if finalized else "未发布"
+                    v["定稿时间"] = v.get("生成时间") if finalized else None
+                    v["稿ID"] = ("打开定稿", v["定稿链接"]) if finalized and v.get("定稿链接") else None
+                    if v.get("墨问链接"):
+                        v["推送渠道"], v["推送链接"] = "墨问笔记", v["墨问链接"]
+                new_id = mapping.get(old_id)
+                if not new_id:
+                    ids = self.add_records(table, [v])
+                    if len(ids) != 1:
+                        raise TDocsError(f"迁移{table}记录失败：{old_id}")
+                    new_id = mapping[old_id] = ids[0]
+                    self.save()
+                if table in owners:
+                    self.c.execute(f"UPDATE {owners[table]} SET sheet_record_id=%s WHERE sheet_record_id=%s",
+                                   (new_id, old_id))
+            done.add(table)
+            self.layout["migrated_tables"] = sorted(done)
+            self.save()
+            log.info("%s 已迁移 %d 行到内容工厂总表", table, len(records))
 
     def _child(self, parent: str, title: str) -> dict | None:
         for n in self.td.list_children(self.space_id, parent):
@@ -208,12 +258,12 @@ class Space:
         for t, fields in tables.items():
             sheet_id = existing.get(t) or self.td.sheet_add_table(fid, t)
             have = {f["field_title"]: f for f in self.td.sheet_fields(fid, sheet_id)}
-            # 新表自带一个「智能表列」，改名成第一列
+            # 所有子表首列都是文本，直接重命名新表自带的默认文本列。
             first = fields[0]
             if first[0] not in have and "智能表列" in have and _ftype(first) == "text":
                 f0 = have.pop("智能表列")
-                self.td.call("smartsheet.update_fields", {"file_id": fid, "sheet_id": sheet_id, "fields": [
-                    {"field_id": f0["field_id"], "field_title": first[0], "field_type": "text", "property_text": {}}]})
+                definition = field_def(first) | {"field_id": f0["field_id"]}
+                self.td.call("smartsheet.update_fields", {"file_id": fid, "sheet_id": sheet_id, "fields": [definition]})
                 have[first[0]] = f0
             for f in fields:
                 if f[0] not in have:
@@ -227,6 +277,46 @@ class Space:
                     self.td.sheet_delete_table(fid, sid)
                 except TDocsError as e:
                     log.info("默认子表删不掉：%s", e)
+
+    def _add_new_fields(self, book: str) -> None:
+        """已建好的表补上后来新加的字段（NEW_FIELDS），每个字段只补一次：你之后删掉或改名，不会再补回来。"""
+        done = set(self.layout.setdefault("added_fields", []))
+        for t, fields in WORKBOOKS[book].items():
+            sh = self._sh(t)
+            want = [f for f in fields if f"{t}.{f[0]}" in NEW_FIELDS and f"{t}.{f[0]}" not in done]
+            if not (sh and want):
+                continue
+            have = {f["field_title"] for f in self.td.sheet_fields(sh["file_id"], sh["sheet_id"])}
+            for f in want:
+                if f[0] not in have:
+                    self.td.sheet_add_fields(sh["file_id"], sh["sheet_id"], [field_def(f)])
+                    log.info("%s 补字段：%s", t, f[0])
+                done.add(f"{t}.{f[0]}")
+            self.layout["added_fields"] = sorted(done)
+            self.save()
+
+    def _sync_options(self, book: str) -> None:
+        """已建好的表：单选/多选字段缺了新选项（如状态「待选」）就补上，已有选项（带 id）原样保留。"""
+        for t, fields in WORKBOOKS[book].items():
+            sh = self._sh(t)
+            want = {f[0]: f[2] for f in fields if len(f) > 2}  # type: ignore[misc]
+            if not (sh and want):
+                continue
+            for f in self.td.sheet_fields(sh["file_id"], sh["sheet_id"]):
+                spec = want.get(f.get("field_title"))
+                key = {"singleSelect": "property_single_select", "select": "property_select"}.get(f.get("field_type"))
+                if not (spec and key):
+                    continue
+                prop = dict(f.get(key) or {})
+                opts = list(prop.get("options") or [])
+                missing = [o for o in spec if o not in {x.get("text") for x in opts}]
+                if not missing:
+                    continue
+                opts += [{"text": o, "style": (len(opts) + i) % 7 + 1} for i, o in enumerate(missing)]
+                prop["options"] = opts
+                self.td.call("smartsheet.update_fields", {"file_id": sh["file_id"], "sheet_id": sh["sheet_id"], "fields": [
+                    {"field_id": f["field_id"], "field_title": f["field_title"], "field_type": f["field_type"], key: prop}]})
+                log.info("%s.%s 补选项：%s", t, f["field_title"], "，".join(missing))
 
     # ---------- 文档 ----------
     def create_doc(self, folder_path: str, title: str, markdown: str) -> tuple[str | None, str | None]:
@@ -263,6 +353,14 @@ class Space:
         if not (self.sheets_ok and sh and record_id):
             return
         self.td.sheet_update_records(sh["file_id"], sh["sheet_id"], [(record_id, encode(table, values))])
+
+    def delete_records(self, table: str, record_ids: list[str]) -> None:
+        sh = self._sh(table)
+        ids = [x for x in record_ids if x]
+        if not (self.sheets_ok and sh and ids):
+            return
+        for i in range(0, len(ids), 50):
+            self.td.sheet_delete_records(sh["file_id"], sh["sheet_id"], ids[i:i + 50])
 
     def list_records(self, table: str, fields: list[str] | None = None) -> list[dict]:
         sh = self._sh(table)

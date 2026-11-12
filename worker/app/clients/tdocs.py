@@ -239,6 +239,10 @@ class TDocs:
         return self.call("smartsheet.update_records", {"file_id": file_id, "sheet_id": sheet_id, "records": [
             {"record_id": rid, "field_values": fv} for rid, fv in updates]})
 
+    def sheet_delete_records(self, file_id: str, sheet_id: str, record_ids: list[str]) -> Any:
+        return self.call("smartsheet.delete_records", {"file_id": file_id, "sheet_id": sheet_id,
+                                                      "record_ids": record_ids})
+
     def sheet_list_records(self, file_id: str, sheet_id: str, field_titles: list[str] | None = None,
                            max_rows: int = 2000) -> list[dict]:
         out: list[dict] = []

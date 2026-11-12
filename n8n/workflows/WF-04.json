@@ -1,11 +1,11 @@
 {
   "id": "cfWF04card000001",
-  "name": "WF-04 选题卡（活页推送）",
+  "name": "WF-04 海外选题卡（早8）",
   "active": false,
   "nodes": [
     {
       "id": "cfWF04card000001-t0",
-      "name": "定时 08:00 / 18:00",
+      "name": "定时 08:00",
       "type": "n8n-nodes-base.scheduleTrigger",
       "typeVersion": 1.2,
       "position": [
@@ -17,7 +17,7 @@
           "interval": [
             {
               "field": "cronExpression",
-              "expression": "0 8,18 * * *"
+              "expression": "0 8 * * *"
             }
           ]
         }
@@ -25,7 +25,7 @@
     },
     {
       "id": "cfWF04card000001-h0",
-      "name": "调用 worker 08:00 / 18:00",
+      "name": "调用 worker 08:00",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
@@ -54,11 +54,11 @@
     }
   ],
   "connections": {
-    "定时 08:00 / 18:00": {
+    "定时 08:00": {
       "main": [
         [
           {
-            "node": "调用 worker 08:00 / 18:00",
+            "node": "调用 worker 08:00",
             "type": "main",
             "index": 0
           }

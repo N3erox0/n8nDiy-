@@ -1,11 +1,11 @@
-"""WF-05 生文链路：事实底稿 → 初稿 → 文风改写 → 事实核对 → 去 AI 味 → 再核对 → 配图 prompt。"""
+"""生文链路：事实底稿 → 初稿 → 文风改写 → 事实核对 → 去 AI 味 → 再核对 → 配图 prompt。"""
 from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
 
 from . import prompts
-from .clients.deepseek import LLM
+from .clients.deepseek import LLM, LLMError
 
 WORD_LIMITS = {"快讯": (500, 800), "长文": (3000, 5000), "图文": (0, 140)}
 SLOT_RE = re.compile(r"【配图\d+｜[^】]*】")
@@ -51,7 +51,7 @@ def _system(*names: str, **kw: str) -> str:
 
 
 def run_pipeline(llm: LLM, topic: dict, dtype: str, style: str, mats: list[dict], official_md: str | None,
-                 opinion: str = "", quotes: str = "", has_official_image: bool = False) -> DraftResult:
+                 opinion: str = "", quotes: str = "", has_official_image: bool = False, remark: str = "") -> DraftResult:
     src = materials_text(topic, mats, official_md)
     # ① 事实底稿
     fact_base = llm.chat(prompts.load("fact_base"), src, temperature=0.1, max_tokens=6000)
@@ -59,12 +59,17 @@ def run_pipeline(llm: LLM, topic: dict, dtype: str, style: str, mats: list[dict]
     style_txt = prompts.fill(style_name, opinion=opinion or "（无）", quotes=quotes or "（无）")
     # ① 初稿（含 ② 配图位）
     user = f"事实底稿：\n{fact_base}\n\n选题：{topic['title']}\n理由：{'；'.join(topic.get('reasons') or [])}"
+    if opinion:  # 不论文风都带上（官方资讯的文风提示词里没有观点位，之前会被丢掉）
+        user += f"\n\n作者观点（可以写成评论段，不当作事实）：{opinion}"
+    if remark:
+        user += f"\n\n选题备注/角度（生文时参考，不当作新增事实）：{remark}"
     if dtype == "快讯" and not has_official_image:
         user += "\n\n（本篇没有官方图，不要写【官方图】）"
     draft = llm.chat(_system(f"write_{dtype}", "rules_common") + "\n\n" + style_txt, user, temperature=0.6)
     # ③ 文风改写
+    keep = f"作者备注/角度：{remark}（改写时保持这个角度）\n\n" if remark else ""
     restyle_sys = ("你是责任编辑。按下面的文风和规范改写稿件，事实、数字、引语、配图位一律不动，"
-                   "只调整表达和段落组织。只输出改写后的完整 Markdown。\n\n" + style_txt + "\n\n"
+                   "只调整表达和段落组织。只输出改写后的完整 Markdown。\n\n" + keep + style_txt + "\n\n"
                    + prompts.load("rules_common"))
     draft = llm.chat(restyle_sys, draft, temperature=0.5)
     # ④ 事实核对
@@ -112,14 +117,33 @@ def run_pipeline(llm: LLM, topic: dict, dtype: str, style: str, mats: list[dict]
 
 
 def revise_with_llm(llm: LLM, fact_base: str, numbered_body: str, instructions: list[dict],
-                    user_edited: list[int], overall: str) -> dict:
+                    user_edited: list[int], overall: str, context: str = "") -> dict:
     lines = [f"[{i['idx']}] {i['kind']}：{i['text'] or '（无补充说明）'}" for i in instructions]
     user = (f"事实底稿：\n{fact_base}\n\n稿件（按块编号）：\n{numbered_body}\n\n"
             f"指令清单：\n{chr(10).join(lines) or '（无）'}\n\n"
             f"作者已改（不要动）：{', '.join(map(str, user_edited)) or '（无）'}\n\n"
-            f"整体意见：{overall or '（无）'}")
+            + (f"背景（只作参考，本次以整体意见为准）：\n{context}\n\n" if context else "")
+            + f"整体意见：{overall or '（无）'}")
     return llm.chat_json(prompts.load("revise"), user, temperature=0.3)
 
 
 def check_blocks(llm: LLM, fact_base: str, text: str) -> dict:
     return llm.chat_json(prompts.load("fact_check"), f"事实底稿：\n{fact_base}\n\n稿件：\n{text}", temperature=0.1)
+
+
+def need_more(llm: LLM, title: str, known: str, ask: str) -> list[str]:
+    """作者的建议/观点/备注里要的内容，现有事实里没有 → 返回 ≤3 个检索词；不需要补料返回 []。"""
+    if not (ask or "").strip():
+        return []
+    try:
+        r = llm.chat_json(prompts.load("supplement"), f"选题：{title}\n\n已有事实：\n{(known or '（无）')[:6000]}\n\n"
+                          f"作者的要求：\n{ask}", temperature=0.1, max_tokens=400)
+    except LLMError:
+        return []
+    if not isinstance(r, dict) or not r.get("need"):
+        return []
+    return [q.strip()[:60] for q in r.get("queries") or [] if isinstance(q, str) and q.strip()][:3]
+
+
+def fact_base_of(llm: LLM, topic: dict, mats: list[dict]) -> str:
+    return llm.chat(prompts.load("fact_base"), materials_text(topic, mats, None), temperature=0.1, max_tokens=6000)

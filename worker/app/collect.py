@@ -7,7 +7,7 @@ import time
 from calendar import timegm
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from urllib.parse import quote, urljoin, urlsplit
 
 import feedparser
@@ -20,8 +20,6 @@ from .config import TZ
 from .extract import fetch_article
 from .util import http, is_wechat_permalink, normalize_url, now, platform_of, snowflake_time, window_of
 
-X_STATUS = re.compile(r"^https://x\.com/([A-Za-z0-9_]+)/status/(\d+)")
-
 
 @dataclass
 class Item:
@@ -33,6 +31,8 @@ class Item:
     date_only: bool = False
     platform: str = ""
     content_md: str = ""
+    heat: float | None = None      # 0–100，topics.heat_norm 换算后的
+    engagement: str = ""           # 原始互动数，给选题理由用，例如「HN 356 分 · 248 评论」
 
 
 @dataclass
@@ -47,6 +47,16 @@ class SourceResult:
 
 def load_sources() -> dict:
     return yaml.safe_load((config.CONFIG_DIR / "sources.yaml").read_text(encoding="utf-8"))
+
+
+def region_of(src: dict, groups: dict) -> str:
+    """domestic 进 16:00 国内卡；其余算 overseas。源上写了 region 以源为准，否则看所在组。"""
+    return src.get("region") or (groups.get(src.get("group") or "") or {}).get("region") or "overseas"
+
+
+def domestic_source_ids(cfg: dict | None = None) -> list[str]:
+    cfg = cfg or load_sources()
+    return [s["id"] for s in cfg["sources"] if region_of(s, cfg.get("groups") or {}) == "domestic"]
 
 
 def _entry_time(e) -> tuple[datetime | None, bool]:
@@ -94,14 +104,12 @@ def fetch_source(src: dict, client: httpx.Client, deadline: float) -> SourceResu
             res.items = parse_feed(_get(client, src["url"]), src.get("author", ""))
         elif m == "rsshub":
             res.items = parse_feed(_get(client, config.RSSHUB_URL + src["route"]), src.get("author", ""))
-        elif m == "x":
-            res.items = _x_items(client, src)
-        elif m == "kw_bing":
-            res.items = _bing(client, src["query"])
+        elif m == "x_api":
+            res.items = x_user_tweets(client, src["handle"])
         elif m == "kw_gnews":
             res.items = _gnews(client, src["query"], deadline)
         elif m == "kw_hn":
-            res.items = parse_feed(_get(client, "https://hnrss.org/newest?q=" + quote(src["query"]) + "&points=30"))
+            res.items = _hn(_get(client, "https://hnrss.org/newest?q=" + quote(src["query"]) + "&points=30"))
         elif m == "page":
             res.items = _page(client, src, deadline)
         else:
@@ -110,8 +118,8 @@ def fetch_source(src: dict, client: httpx.Client, deadline: float) -> SourceResu
             alt = dict(src, **src["alt"])
             alt.pop("alt", None)
             return fetch_source(alt, client, deadline)
-    except PermissionError:
-        res.status, res.reason = "失败", "403 被拒"
+    except PermissionError as e:
+        res.status, res.reason = "失败", str(e) or "403 被拒"
     except httpx.ConnectError:
         res.status, res.reason = "失败", "网络不可达"
     except httpx.TimeoutException:
@@ -125,33 +133,74 @@ def fetch_source(src: dict, client: httpx.Client, deadline: float) -> SourceResu
     return res
 
 
+HN_POINTS = re.compile(r"Points:\s*(\d+)")
+HN_COMMENTS = re.compile(r"#\s*Comments:\s*(\d+)")
+
+
+def _hn(text: str) -> list[Item]:
+    """hnrss 的描述里带 Points / # Comments（10-30 实测），记成热度。"""
+    from .topics import heat_norm
+    items = parse_feed(text)
+    for it in items:
+        p, cm = HN_POINTS.search(it.summary or ""), HN_COMMENTS.search(it.summary or "")
+        if p:
+            pts, n = int(p.group(1)), int(cm.group(1)) if cm else 0
+            it.heat = heat_norm(pts + n)
+            it.engagement = f"HN {pts} 分" + (f" · {n} 评论" if cm else "")
+    return items
+
+
 def _bing_rss(client: httpx.Client, q: str) -> list[Item]:
     # 10-29 实测：本机默认市场下 Bing 会忽略查询词；带 mkt=en-US 才返回相关结果和 pubDate
     url = "https://www.bing.com/search?format=rss&mkt=en-US&cc=US&q=" + quote(q)
     return parse_feed(_get(client, url))
 
 
-def _x_items(client: httpx.Client, src: dict) -> list[Item]:
-    items: list[Item] = []
-    raw = 0
-    for handle in [src["handle"]] + ([src["alt_handle"]] if src.get("alt_handle") else []):
-        res = _bing_rss(client, f"site:x.com/{handle}")
-        raw += len(res)
-        for it in res:
-            n = normalize_url(it.url) or ""
-            m = X_STATUS.match(n)
-            if not m or m.group(1).lower() != handle.lower():
-                continue
-            it.url = f"https://x.com/{m.group(1)}/status/{m.group(2)}"
-            it.published_at = snowflake_time(m.group(2))
-            it.author = "@" + m.group(1)
-            items.append(it)
-        if items:
-            break
-    if not items:
-        # 搜不到该账号的帖子（site: 被忽略或无结果）：算失败而不是「无更新」，统计才真实
-        raise RuntimeError("Bing 未检索到该账号帖子" if not raw else "Bing site: 检索失效")
-    return items
+X_API = "https://api.twitterapi.io/twitter"
+
+
+def _x_get(client: httpx.Client, path: str, params: dict) -> dict:
+    key = config.secret("X_API_KEY")
+    if not key:
+        raise PermissionError("未配置 X_API_KEY")
+    r = client.get(f"{X_API}/{path}", params=params, headers={"X-API-Key": key})
+    if r.status_code in (401, 403):
+        raise PermissionError(f"X 接口拒绝（HTTP {r.status_code}）")
+    r.raise_for_status()
+    body = r.json()
+    if body.get("status") == "error":
+        raise RuntimeError(f"X 接口报错：{str(body.get('msg') or body.get('message'))[:60]}")
+    return body
+
+
+def _tweet_item(tw: dict) -> Item | None:
+    """twitterapi.io 的一条推文 → Item。只用接口返回的文本，不抓原文（x.com 要登录）。"""
+    tid, user = str(tw.get("id") or ""), ((tw.get("author") or {}).get("userName") or "")
+    if not tid.isdigit() or not user or tw.get("retweeted_tweet"):
+        return None
+    text = (tw.get("text") or "").strip()
+    try:
+        pub = datetime.strptime(tw.get("createdAt") or "", "%a %b %d %H:%M:%S %z %Y").astimezone(TZ)
+    except ValueError:
+        pub = snowflake_time(tid)
+    likes, rts, reps = (int(tw.get(k) or 0) for k in ("likeCount", "retweetCount", "replyCount"))
+    from .topics import heat_norm
+    first = text.split("\n", 1)[0]
+    return Item(url=f"https://x.com/{user}/status/{tid}", title=first[:80] + ("…" if len(first) > 80 else ""),
+                summary=text[:600], author="@" + user, published_at=pub, platform="X", content_md=text,
+                heat=heat_norm(likes + rts + reps), engagement=f"X 赞 {likes} · 转 {rts} · 评 {reps}")
+
+
+def x_user_tweets(client: httpx.Client, handle: str) -> list[Item]:
+    body = _x_get(client, "user/last_tweets", {"userName": handle, "includeReplies": "false"})
+    tweets = (body.get("data") or {}).get("tweets") or body.get("tweets") or []
+    return [it for it in map(_tweet_item, tweets) if it]
+
+
+def x_search(client: httpx.Client, q: str) -> list[Item]:
+    body = _x_get(client, "tweet/advanced_search", {"query": q, "queryType": "Top"})
+    tweets = body.get("tweets") or (body.get("data") or {}).get("tweets") or []
+    return [it for it in map(_tweet_item, tweets) if it]
 
 
 def _bing(client: httpx.Client, q: str) -> list[Item]:
@@ -187,9 +236,9 @@ def _gnews_decode(client: httpx.Client, link: str) -> str | None:
         return None
 
 
-def _gnews(client: httpx.Client, q: str, deadline: float, max_items: int = 12) -> list[Item]:
+def _gnews(client: httpx.Client, q: str, deadline: float, max_items: int = 12, when: str = "1d") -> list[Item]:
     loc = ("hl=zh-CN&gl=CN&ceid=CN:zh-Hans" if re.search(r"[\u4e00-\u9fff]", q) else "hl=en-US&gl=US&ceid=US:en")
-    url = "https://news.google.com/rss/search?q=" + quote(q) + "+when:1d&" + loc
+    url = "https://news.google.com/rss/search?q=" + quote(q) + (f"+when:{when}" if when else "") + "&" + loc
     f = feedparser.parse(_get(client, url))
     out = []
     for e in f.entries[:max_items]:
@@ -238,7 +287,7 @@ def normalize_item(it: Item, src: dict, excl: list[str]) -> tuple[Item | None, s
         if "mp.weixin.qq.com" in url:
             return None, "非公众号永久链接"
     it.url = url
-    it.platform = platform_of(url) if src.get("layer") not in ("L4",) else "公众号"
+    it.platform = it.platform or (platform_of(url) if src.get("layer") not in ("L4",) else "公众号")
     if not it.author:
         it.author = src.get("author") or src.get("name", "")
     if not (it.url and it.platform and it.author and it.published_at):
@@ -254,7 +303,7 @@ def collect_group(group: str, at: datetime | None = None, dsn: str | None = None
     cfg = load_sources()
     gcfg = cfg["groups"][group]
     excl = cfg.get("exclude_words", [])
-    srcs = [s for s in cfg["sources"] if s.get("group") == group]
+    srcs = [s for s in cfg["sources"] if s.get("group") == group and s.get("method") != "none"]  # none=待接入，不计失败
     at = at or now()
     w0, w1 = window_of(at)
     from .util import session_of
@@ -277,12 +326,15 @@ def collect_group(group: str, at: datetime | None = None, dsn: str | None = None
         for r in sorted(results, key=lambda r: r.source["id"]):
             stored = new_in_window = 0
             drop_reasons: dict[str, int] = {}
+            # 源级窗口：公众号类收录慢（6–24h），配 window_hours（≤72）放宽下界；防重复靠 url_norm 唯一
+            h = min(int(r.source.get("window_hours") or 0), 72)
+            sw0 = w1 - timedelta(hours=h) if h else w0
             for it in r.items:
                 n, why = normalize_item(it, r.source, excl)
                 if not n:
                     drop_reasons[why] = drop_reasons.get(why, 0) + 1
                     continue
-                if not (w0 <= n.published_at < w1) and not (n.date_only and n.published_at.date() == w1.date()):
+                if not (sw0 <= n.published_at < w1) and not (n.date_only and sw0.date() <= n.published_at.date() <= w1.date()):
                     continue
                 new_in_window += 1
                 if c.execute("SELECT 1 FROM materials WHERE url_norm=%s", (n.url,)).fetchone():
@@ -290,18 +342,19 @@ def collect_group(group: str, at: datetime | None = None, dsn: str | None = None
                 mid = db.next_id(c, "S" + at.strftime("%Y%m%d"), 3, "materials")
                 c.execute(
                     """INSERT INTO materials(id,stage,source_id,source_type,layer,url,url_norm,platform,author,
-                       published_at,date_only,title,summary,content_md,status,session)
-                       VALUES(%s,'staged',%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,'候选',%s)
+                       published_at,date_only,title,summary,content_md,status,session,heat,engagement)
+                       VALUES(%s,'staged',%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,'候选',%s,%s,%s)
                        ON CONFLICT DO NOTHING""",
                     (mid, r.source["id"], _stype(r.source), r.source.get("layer"), n.url, n.url, n.platform,
-                     n.author, n.published_at, n.date_only, n.title, n.summary, n.content_md or None, skey))
+                     n.author, n.published_at, n.date_only, n.title, n.summary, n.content_md or None, skey,
+                     n.heat, n.engagement or None))
                 stored += 1
             status = r.status
             reason = r.reason
             if status == "成功" and r.raw_count and not new_in_window and drop_reasons.get("缺必填") == r.raw_count:
                 status, reason = "失败", "缺必填"
-            elif status == "成功" and new_in_window == 0:
-                status = "无更新"
+            elif status == "成功" and stored == 0:
+                status = "无更新"  # 口径：本场实际入库 0 条即无更新（放宽窗口后，窗口内多是已入库的旧文）
             c.execute(
                 """INSERT INTO collect_stats(session,grp,source_id,source_name,method,status,items,new_items,stored,
                    reason,secs) VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",

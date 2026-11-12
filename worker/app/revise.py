@@ -1,6 +1,6 @@
-"""改稿（WF-06）：从墨问读回的正文里找出你的修改。
+"""改稿工具：正文按块编号、套用大模型的改稿计划；也能从你改过的全文里找出修改。
 
-你在墨问里可以：
+你在全文里可以：
   - 直接改字：系统保留你的改动
   - 写指令：在句子后面写【改：…】【删】【补：…】（全角括号）
   - 在正文任意位置单独一行写【待修改】/【确认】/【放弃】作为状态信号（不填登记表时用）
@@ -18,7 +18,7 @@ SENTINELS = (APPENDIX_H, CHANGELOG_H)
 
 INSTR_RE = re.compile(r"【\s*(改|删|补)\s*[:：]?\s*([^】]*)】")
 STATUS_RE = re.compile(r"^\s*【\s*(待修改|确认|放弃)\s*】\s*$")
-LOCKED_RE = re.compile(r'^(!\[[^\]]*\]\(mowen:|\[\[mowen:)')
+LOCKED_RE = re.compile(r'^!\[[^\]]*\]\(')  # 图片行（插图、官方图）锁定，不让模型改
 
 
 def split_sections(md: str) -> tuple[str, str]:
@@ -72,7 +72,7 @@ class ReviseInput:
 
 
 def analyze(old_body: str, new_md: str) -> ReviseInput:
-    """old_body：系统上一版正文；new_md：从墨问读回的全文（可能含附录、修改记录、状态信号）。"""
+    """old_body：系统上一版正文；new_md：你改过的全文（可能含附录、修改记录、状态信号）。"""
     body, _ = split_sections(new_md)
     raw = blocks(body)
     status = None

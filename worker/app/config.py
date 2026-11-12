@@ -50,5 +50,5 @@ def flag(name: str) -> bool:
 
 def secrets_status() -> dict[str, bool]:
     s = load_secrets()
-    keys = ["DEEPSEEK_API_KEY", "TDOCS_MCP_TOKEN", "MOWEN_API_KEY", "LIVEPAGE_TOKEN"]
+    keys = ["DEEPSEEK_API_KEY", "TDOCS_MCP_TOKEN", "LIVEPAGE_TOKEN", "X_API_KEY"]
     return {k: bool(s.get(k)) for k in keys}
