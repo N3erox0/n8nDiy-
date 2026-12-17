@@ -176,7 +176,7 @@ def leads_html(when: datetime, leads: list[dict]) -> str:
         body.append(f'<h2 class="grp-h">{_e(cat)}<small>{len(groups[cat])} 条候选</small></h2>')
         for t in groups[cat]:
             n += 1
-            body.append(_lead_block(n, t))
+            body.append(_lead_block(t.get("card_no") or n, t))
     if not n:
         body.append('<p class="hint">这一批没有通过三门槛（原文直链 / 一手信源 / 具体数字或时间点）的线索。</p>')
     stamp = when.strftime("%Y/%m/%d %H:%M")

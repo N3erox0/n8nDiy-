@@ -161,11 +161,15 @@ CREATE TABLE IF NOT EXISTS leads (
   key_facts TEXT,                      -- 关键事实：带数字或时间点的摘录
   published_at TIMESTAMPTZ,
   seq INT NOT NULL DEFAULT 0,          -- 同一批里的事件排序
+  card_no INT,                         -- 选题卡上的显示编号（评论里「第几条」对应它）
+  remark TEXT,                         -- 评论区写的生成要求
   status TEXT NOT NULL DEFAULT '候选',  -- 候选/已勾选/已生成
   sheet_record_id TEXT,                -- 腾讯文档「自动工作流-选题卡」里的一行
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+ALTER TABLE leads ADD COLUMN IF NOT EXISTS card_no INT;
+ALTER TABLE leads ADD COLUMN IF NOT EXISTS remark TEXT;
 CREATE INDEX IF NOT EXISTS ix_leads_status ON leads(status, created_at);
 CREATE INDEX IF NOT EXISTS ix_leads_url ON leads(url_norm);
 

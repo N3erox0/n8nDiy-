@@ -23,7 +23,7 @@ from typing import Any, Callable
 from urllib.parse import quote, urlsplit
 
 from . import aihot, collect, config, db, draft_page, generate, monitor, notify, prompts, revise, topics
-from .board import Board, leads_html
+from .board import Board, leads_html, ordered_leads
 from .clients.deepseek import LLM, LLMError
 from .extract import fetch_article, save_assets
 from .space import Space, first, safe
@@ -112,6 +112,10 @@ def job_leads(ctx: Ctx, **_) -> dict:
     leads = c.execute("""SELECT * FROM leads WHERE status IN ('候选','已勾选')
                          AND created_at > now() - interval '3 days'
                          ORDER BY created_at DESC, seq ASC LIMIT 90""").fetchall()
+    for idx, row in enumerate(ordered_leads(leads), 1):
+        if row.get("card_no") != idx:
+            c.execute("UPDATE leads SET card_no=%s, updated_at=now() WHERE id=%s", (idx, row["id"]))
+            row["card_no"] = idx
     pub = None
     if ctx.board.ready:
         pub = safe(ctx.board.publish_leads, leads_html(at, leads), f"{len(leads)} 个候选线索")
@@ -158,7 +162,7 @@ def _lead_topic(ctx: Ctx, lead: dict) -> dict:
 def make_short(ctx: Ctx, lead: dict) -> str:
     """用勾选的 AIHOT 线索生成约 140 字短讯（dtype=短讯）。"""
     t = _lead_topic(ctx, lead)
-    did = make_draft(ctx, t, "短讯", "官方资讯", "", "", lookup=False)
+    did = make_draft(ctx, t, "短讯", "官方资讯", "", lead.get("remark") or "", lookup=False)
     ctx.c.execute("UPDATE leads SET status='已生成', updated_at=now() WHERE id=%s", (lead["id"],))
     ctx.c.execute("UPDATE topics SET status='已出稿', updated_at=now() WHERE id=%s", (lead["id"],))
     sync_lead_sheet(ctx, did)

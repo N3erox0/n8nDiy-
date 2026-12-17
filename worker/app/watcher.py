@@ -35,7 +35,18 @@ def _card_pid(c) -> str | None:
 def _active_leads(c) -> list[dict]:
     rows = c.execute("""SELECT * FROM leads WHERE status IN ('候选','已勾选')
                         AND created_at > now() - interval '3 days'
-                        ORDER BY created_at DESC, seq ASC LIMIT 90""").fetchall()
+                        ORDER BY coalesce(card_no, 9999), created_at DESC, seq ASC LIMIT 90""").fetchall()
+    if all(r.get("card_no") for r in rows):
+        return sorted(rows, key=lambda r: r["card_no"])
+    return ordered_leads(rows)
+
+
+def _numbered_leads(c) -> list[dict]:
+    """评论里的编号对应选题卡上的 card_no；老数据没有 card_no 时退回显示顺序。"""
+    rows = c.execute("""SELECT * FROM leads WHERE created_at > now() - interval '7 days'
+                        ORDER BY coalesce(card_no, 9999), created_at DESC, seq ASC LIMIT 200""").fetchall()
+    if any(r.get("card_no") for r in rows):
+        return sorted(rows, key=lambda r: (r.get("card_no") or 9999, r["id"]))
     return ordered_leads(rows)
 
 
@@ -47,18 +58,20 @@ def resolve_selection(c, text: str) -> list[str]:
     nums: list[int] = []
     if re.search(r"勾|选|做|要|处理", rest) or re.fullmatch(r"[\d\s,，、;；]+", rest.strip() or "x"):
         nums = [int(x) for x in re.findall(r"\d{1,2}", rest)]
-    leads = _active_leads(c)
+    leads = _numbered_leads(c)
+    by_no = {r["card_no"]: r["id"] for r in leads if r.get("card_no")}
     for n in nums:
-        if 1 <= n <= len(leads):
-            ids.append(leads[n - 1]["id"])
+        lid = by_no.get(n) or (leads[n - 1]["id"] if 1 <= n <= len(leads) else None)
+        if lid:
+            ids.append(lid)
     return list(dict.fromkeys(ids))
 
 
-def mark_selected(c, ids: list[str]) -> list[str]:
+def mark_selected(c, ids: list[str], remark: str | None = None) -> list[str]:
     out = []
     for lid in ids:
-        r = c.execute("""UPDATE leads SET status='已勾选', updated_at=now()
-                         WHERE id=%s AND status='候选' RETURNING id""", (lid,)).fetchone()
+        r = c.execute("""UPDATE leads SET status='已勾选', remark=coalesce(%s, remark), updated_at=now()
+                         WHERE id=%s AND status='候选' RETURNING id""", (remark, lid)).fetchone()
         if r:
             out.append(lid)
     return out
@@ -68,7 +81,7 @@ def handle_comment(c, text: str, run_jobs: Callable[..., dict]) -> str:
     """处理一条成员评论，返回要回复在原评论下的文字。"""
     ids = resolve_selection(c, text)
     if ids:
-        ok = mark_selected(c, ids)
+        ok = mark_selected(c, ids, remark=text.strip()[:1000])
         if not ok:
             return "这几条已经处理过了，或者不在当前选题卡里。"
         res = run_jobs("generate", {})
