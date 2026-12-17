@@ -640,6 +640,8 @@ def do_revise(ctx: Ctx, d: dict, suggestion: str) -> str:
         md = chk.get("text") or md
     except LLMError:
         pass
+    if d["dtype"] == "短讯":
+        md = generate.dedupe_short(md)
     title = draft_page.body_of(md)[0] or d["title"]
     body = draft_page.body_of(md)[1]
     c.execute("""INSERT INTO draft_versions(draft_id,version,label,md,appendix_md,fact_base,check_json,change_log)

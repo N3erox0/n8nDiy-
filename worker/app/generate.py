@@ -4,6 +4,8 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
+from rapidfuzz import fuzz
+
 from . import prompts
 from .clients.deepseek import LLM, LLMError
 
@@ -48,6 +50,39 @@ def materials_text(topic: dict, mats: list[dict], official_md: str | None) -> st
 
 def _system(*names: str, **kw: str) -> str:
     return "\n\n".join(prompts.fill(n, **kw) for n in names)
+
+
+def _norm_text(s: str) -> str:
+    return re.sub(r"[\s，。；：、！？\"“”‘’（）()·\-—,.!?;:]+", "", s or "")
+
+
+def dedupe_short(md: str) -> str:
+    """短讯去重：同一句/同一段换个说法重复写两遍时只留第一遍。"""
+    lines = (md or "").strip().split("\n")
+    title = ""
+    if lines and lines[0].startswith("# "):
+        title = lines[0][2:].strip()
+        rest = "\n".join(lines[1:])
+    else:
+        rest = md or ""
+    paras = [p.strip() for p in re.split(r"\n\s*\n", rest) if p.strip()]
+    seen_sents: list[str] = []
+    out_paras: list[str] = []
+    for p in paras:
+        sents = [x.strip() for x in re.split(r"(?<=[。！？；!?;])", p) if x.strip()]
+        keep: list[str] = []
+        for sent in sents:
+            ns = _norm_text(sent)
+            if not ns:
+                continue
+            if any(fuzz.token_set_ratio(ns, prev) >= 82 for prev in seen_sents):
+                continue
+            keep.append(sent)
+            seen_sents.append(ns)
+        if keep:
+            out_paras.append("".join(keep))
+    body = "\n\n".join(out_paras)
+    return (f"# {title}\n\n{body}\n" if title else f"{body}\n")
 
 
 def de_ai_rewrite(llm: LLM, draft: str, dtype: str) -> str:
@@ -101,6 +136,8 @@ def run_pipeline(llm: LLM, topic: dict, dtype: str, style: str, mats: list[dict]
     # ④ 再核对一次
     chk2 = llm.chat_json(prompts.load("fact_check"), f"事实底稿：\n{fact_base}\n\n稿件：\n{draft}", temperature=0.1)
     draft = chk2.get("text") or draft
+    if dtype == "短讯":
+        draft = dedupe_short(draft)
     title, body = split_title(draft, topic["title"])
     # 配图 prompt
     slots = SLOT_RE.findall(body)
