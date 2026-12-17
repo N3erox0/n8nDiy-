@@ -139,15 +139,24 @@ def job_leads(ctx: Ctx, **_) -> dict:
         if ex:
             continue
         lid = db.next_id(c, "A" + ymd(at), 2, "leads")
-        mid = db.next_id(c, "S" + ymd(at), 3, "materials")
         host = urlsplit(url).netloc.lower().removeprefix("www.") or platform_of(url)
         summary = it.get("summary") or ""
         content = it.get("content_md") or summary
-        c.execute("""INSERT INTO materials(id,stage,source_id,source_type,layer,url,url_norm,platform,author,
-                     published_at,title,summary,content_md,facts,status,session)
-                     VALUES(%s,'library','aihot','AIHOT','AIHOT',%s,%s,%s,%s,%s,%s,%s,%s,%s,'候选',%s)""",
-                  (mid, url, url_norm, host, it.get("source") or "", it.get("published_at"), it["title"],
-                   summary, content, it.get("key_facts") or "", session_of(at)[1]))
+        exm = c.execute("SELECT id FROM materials WHERE url_norm=%s", (url_norm,)).fetchone()
+        if exm:
+            mid = exm["id"]
+            c.execute("""UPDATE materials SET stage='library',source_id='aihot',source_type='AIHOT',layer='AIHOT',
+                         platform=%s,author=%s,published_at=%s,title=%s,summary=%s,content_md=%s,facts=%s,
+                         status='候选',session=%s,updated_at=now() WHERE id=%s""",
+                      (host, it.get("source") or "", it.get("published_at"), it["title"], summary, content,
+                       it.get("key_facts") or "", session_of(at)[1], mid))
+        else:
+            mid = db.next_id(c, "S" + ymd(at), 3, "materials")
+            c.execute("""INSERT INTO materials(id,stage,source_id,source_type,layer,url,url_norm,platform,author,
+                         published_at,title,summary,content_md,facts,status,session)
+                         VALUES(%s,'library','aihot','AIHOT','AIHOT',%s,%s,%s,%s,%s,%s,%s,%s,%s,'候选',%s)""",
+                      (mid, url, url_norm, host, it.get("source") or "", it.get("published_at"), it["title"],
+                       summary, content, it.get("key_facts") or "", session_of(at)[1]))
         lanes = "、".join(it.get("lanes") or [])
         c.execute("""INSERT INTO leads(id,material_id,aihot_url,url,url_norm,title,source,category,direction,
                      summary,content_md,key_facts,lanes,reason,hot_rank,published_at,seq,status)
