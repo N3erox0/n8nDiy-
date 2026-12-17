@@ -127,26 +127,46 @@ border:1px solid var(--hi);background:transparent;color:var(--hi)}
 .msg{font-size:14px;margin:8px 0 0;min-height:1.4em}.msg.ok{color:var(--ok)}.msg.warn{color:var(--warn)}
 .msg.bad{color:var(--bad)}
 .notice{background:var(--hi-bg);color:var(--hi);border-radius:10px;padding:10px 12px;font-size:14px;margin:0 0 12px}
+.notice.ok{background:#E8F5EC;color:var(--ok)}
 ul.push{margin:6px 0 0;padding-left:18px;font-size:15px}ul.push a{color:var(--hi)}
 """
 
 JS = r"""
 (function(){
-  var VER=document.body.getAttribute('data-ver');
+  var VER=document.body.getAttribute('data-ver')||'0';
+  var PKEY='cf_draft_pending';
   function each(l,f){for(var i=0;i<l.length;i++)f(l[i]);}
   function say(f,c,t){var m=f.querySelector('.msg');if(m){m.className='msg '+c;m.textContent=t;}}
+  function curLabel(){var e=document.querySelector('.ver');return e?e.textContent:'新版';}
+  function state(t,cls){var n=document.getElementById('state');n.textContent=t;n.className='notice'+(cls?' '+cls:'');
+    n.style.display='block';try{n.scrollIntoView({behavior:'smooth',block:'center'});}catch(e){}}
   function lockAll(t){each(document.querySelectorAll('form.act'),function(f){
     each(f.querySelectorAll('button,textarea,input'),function(x){x.disabled=true;});});
-    var n=document.getElementById('state');n.textContent=t;n.style.display='block';}
-  var DONE={'改写':'修改建议已收到，发 /pull 后出下一版，会推到服务号。','定稿':'已收到定稿，发 /pull 后改成 V1.0 并存入草稿箱。',
-    '放弃':'已收到，发 /pull 后标成已放弃。','重写':'已收到，发 /pull 后重写一篇新的 v0.1。'};
+    state(t);}
+  function getPending(){try{return JSON.parse(sessionStorage.getItem(PKEY)||'null');}catch(e){return null;}}
+  function setPending(p){try{sessionStorage.setItem(PKEY,JSON.stringify(p));}catch(e){}}
+  function clearPending(){try{sessionStorage.removeItem(PKEY);}catch(e){}}
+  var DONE={'改写':'修改建议已收到，正在改写，出下一版后本页会自动刷新。',
+    '定稿':'已收到定稿，正在存入腾讯文档「草稿箱」，本页稍后自动刷新。',
+    '放弃':'已收到，正在标成已放弃…','重写':'已收到，正在重写一篇新的 v0.1…'};
+  (function(){
+    var p=getPending(); if(!p)return;
+    if(Number(VER)>Number(p.ver||0)){
+      clearPending();
+      state(p.act==='改写'?('新版 '+curLabel()+' 已生成，请查看下方内容。'):'处理完成。','ok');
+      return;
+    }
+    var waited=Math.floor((Date.now()-(p.at||Date.now()))/1000);
+    if(waited>420){clearPending();return;}
+    lockAll('已提交，正在处理…（已等待 '+waited+' 秒）本页会自动刷新，不用重复提交。');
+    setTimeout(function(){location.reload();},6000);
+  })();
   each(document.querySelectorAll('form.act'),function(f){
     f.addEventListener('submit',function(ev){
       if(!window.fetch)return;
       ev.preventDefault();
-      var row={ver:VER},ts=[];
-      new FormData(f).forEach(function(v,n){if(n==='targets')ts.push(String(v));else row[n]=String(v).trim();});
-      row.targets=ts.join('、');
+      var row={ver:VER};
+      new FormData(f).forEach(function(v,n){row[n]=String(v).trim();});
       if(row.act==='改写'&&!row.note){say(f,'bad','先写修改建议。');return;}
       if(row.act==='放弃'&&!confirm('确定放弃这篇草稿？'))return;
       var b=f.querySelector('button[type="submit"]');if(b)b.disabled=true;
@@ -156,13 +176,15 @@ JS = r"""
         .then(function(x){
           if(!x.ok){var c=x.b&&x.b.error&&x.b.error.code;var e=new Error(c==='append_rate_limited'?'点得太快了，稍等再点。':
             (x.status===403?'需要用你自己的活页账号打开（服务号里的链接）。':'没提交上，再点一次。'));throw e;}
+          setPending({ver:VER,act:row.act,at:Date.now()});
           lockAll(DONE[row.act]||'已收到。');
+          setTimeout(function(){location.reload();},6000);
         })['catch'](function(e){if(b)b.disabled=false;say(f,'bad',e.message);});
     });
   });
   if(window.fetch)fetch('./_data/act.json',{cache:'no-store'}).then(function(r){return r.ok?r.json():null;}).then(function(d){
     each((d&&d.rows)||[],function(r){
-      if(r._mine&&r._status!=='rejected'&&String(r.ver)===VER&&DONE[r.act])lockAll(DONE[r.act]+'（处理中）');
+      if(r._mine&&r._status!=='rejected'&&String(r.ver)===VER&&DONE[r.act]&&!getPending())lockAll(DONE[r.act]+'（处理中）');
     });
   })['catch'](function(){});
 })();
