@@ -154,9 +154,7 @@ JS = r"""
     '定稿':'已收到定稿，正在存入腾讯文档「草稿箱」，本页稍后自动刷新。',
     '放弃':'已收到，正在标成已放弃…','重写':'已收到，正在重写一篇新的 v0.1…',
     '扩写长文':'已收到，正在按同一选题生成长文，稍后会出现在改稿台。'};
-  function showAfter(){var a=document.getElementById('after');if(a){a.style.display='block';try{a.scrollIntoView({behavior:'smooth',block:'center'});}catch(e){}}}
-  var bw=document.getElementById('btn-wait');
-  if(bw)bw.addEventListener('click',function(){state('已刷新，正在等新版返回；完成后页面会自动显示新内容。','warn');bustReload();});
+  function showAfter(){var a=document.getElementById('after');if(a){a.style.display='block';}}
   (function(){
     var p=getPending(); if(!p)return;
     if(Number(VER)>Number(p.ver||0)){
@@ -260,7 +258,6 @@ def page_html(d: dict, version_md: str, appendix_md: str, *, official_url: str |
                          '<p class="msg" role="status"></p></form></section>')
         # 操作区：在修改建议和定稿之间
         actions = ['<section class="box" id="after"><h2>下一步</h2><div class="row">',
-                   '<button type="button" class="btn" id="btn-wait">稍等片刻</button>',
                    f'<a class="btn" href="{desk_href}">回到改稿台</a>',
                    f'<a class="btn" href="{next_href}">继续改下一篇 →</a>',
                    '</div>']
@@ -268,7 +265,7 @@ def page_html(d: dict, version_md: str, appendix_md: str, *, official_url: str |
             actions.append(f'<form class="act" action="{action}" method="post" style="margin-top:12px">{hidden.format("扩写长文")}'
                            '<div class="row"><button type="submit" class="btn">扩写长文（3000–5000 字）</button></div>'
                            '<p class="msg" role="status"></p></form>')
-        actions.append('<p class="tip">稍等片刻：留在本页等新版；也可先回改稿台或改下一篇。</p></section>')
+        actions.append('<p class="tip">提交建议后本页会显示改写进度并自动刷新；也可以先回改稿台或改下一篇。</p></section>')
         parts.append("".join(actions))
         parts.append(f'<section class="box"><h2>定稿 / 放弃</h2>'
                      f'<p class="tip">定稿后标题改成 {FINAL_LABEL}，存入腾讯文档「草稿箱」；不写微信草稿、不发布公众号。</p>'
