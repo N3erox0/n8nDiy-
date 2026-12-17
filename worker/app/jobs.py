@@ -92,7 +92,7 @@ def job_leads(ctx: Ctx, **_) -> dict:
                        (url_norm,)).fetchone()
         if ex:
             continue
-        lid = db.next_id(c, "T" + ymd(at), 2, "leads")
+        lid = db.next_id(c, "A" + ymd(at), 2, "leads")
         mid = db.next_id(c, "S" + ymd(at), 3, "materials")
         host = urlsplit(url).netloc.lower().removeprefix("www.") or platform_of(url)
         summary = it.get("summary") or ""
@@ -143,8 +143,11 @@ def _lead_topic(ctx: Ctx, lead: dict) -> dict:
     """为勾选的线索补一行 topics（沿用 drafts 的选题关联），已存在就直接返回。"""
     c = ctx.c
     t = c.execute("SELECT * FROM topics WHERE id=%s", (lead["id"],)).fetchone()
-    if t:
+    if t and t.get("origin") == "AIHOT":
         return t
+    if t:
+        # 理论上不会走到：新线索用 A 前缀，和旧 T 前缀选题分开
+        raise RuntimeError(f"选题 {lead['id']} 已被旧流程占用")
     tag = lead.get("category") or ""
     if lead.get("direction"):
         tag = f"{tag}·{lead['direction']}"

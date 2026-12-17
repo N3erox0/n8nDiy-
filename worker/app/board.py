@@ -30,8 +30,8 @@ FOLDER = "内容工厂"
 DRAFT_FOLDER = "内容工厂 · 草稿"
 CARD_TITLE = "内容工厂 · 选题卡"
 DESK_TITLE = "内容工厂 · 改稿台"
-TID_RE = re.compile(r"T\d{8}-\d{2,3}")
-DID_RE = re.compile(r"T\d{8}-\d{2,3}-(?:短讯|快讯|长文|图文)(?:-\d+)?")
+TID_RE = re.compile(r"[TA]\d{8}-\d{2,3}")
+DID_RE = re.compile(r"[TA]\d{8}-\d{2,3}-(?:短讯|快讯|长文|图文)(?:-\d+)?")
 ACTIONS = ["待修改", "确认", "放弃"]
 
 LEAD_ACT_TABLE = "lead_act"
