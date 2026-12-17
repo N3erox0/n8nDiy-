@@ -137,7 +137,7 @@ ul.push{margin:6px 0 0;padding-left:18px;font-size:15px}ul.push a{color:var(--hi
 JS = r"""
 (function(){
   var VER=document.body.getAttribute('data-ver')||'0';
-  var PKEY='cf_draft_pending';
+  var PKEY='cf_draft_pending:'+location.pathname;
   function each(l,f){for(var i=0;i<l.length;i++)f(l[i]);}
   function say(f,c,t){var m=f.querySelector('.msg');if(m){m.className='msg '+c;m.textContent=t;}}
   function curLabel(){var e=document.querySelector('.ver');return e?e.textContent:'新版';}

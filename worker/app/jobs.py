@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import re
 import shutil
 import time
@@ -70,6 +71,16 @@ class Ctx:
     def sheet_update(self, table: str, rid: str | None, values: dict) -> None:
         if rid and self.space.sheets_ok:
             safe(self.space.update_record, table, rid, values)
+
+    def fork(self) -> "Ctx":
+        """给并行改稿用：独立数据库连接，共享 LLM；真实 Space/Board 各用新连接重建。"""
+        url = os.environ.get("DATABASE_URL") or os.environ.get("TEST_DATABASE_URL")
+        c2 = db.connect(url)
+        x = Ctx(c2, self.at)
+        x._llm = self._llm
+        x._space = self._space if (self._space is not None and not isinstance(self._space, Space)) else None
+        x._board = self._board if (self._board is not None and not isinstance(self._board, Board)) else None
+        return x
 
 
 # ====================================================================== WF-01 AIHOT 线索
@@ -518,16 +529,42 @@ def collect_signals(ctx: Ctx) -> list[tuple[str, dict]]:
 
 
 def job_revise(ctx: Ctx, **_) -> dict:
-    """拉一次草稿页按钮（/hooks/revise mode=pull）。上次改稿失败、建议还留着的稿先重试。"""
+    """拉一次草稿页按钮（/hooks/revise mode=pull）。上次改稿失败、建议还留着的稿先重试。
+    多篇稿子同时有动作时并行处理，互不串状态/不排队。"""
     c = ctx.c
-    out: dict[str, str] = {}
+    tasks: list[tuple[str, dict, bool]] = []
+    seen: set[str] = set()
     for d in c.execute("""SELECT * FROM drafts WHERE revise_note IS NOT NULL AND status IN ('待确认','修改中')
                           ORDER BY updated_at""").fetchall():
-        out[d["id"]] = handle_signal(ctx, d, {"act": "改写", "note": d["revise_note"]}, retry=True)
+        tasks.append((d["id"], {"act": "改写", "note": d["revise_note"]}, True))
+        seen.add(d["id"])
     for did, s in collect_signals(ctx):
         d = c.execute("SELECT * FROM drafts WHERE id=%s", (did,)).fetchone()
-        if d:
-            out[did] = handle_signal(ctx, d, s)
+        if d and did not in seen:
+            tasks.append((did, s, False))
+            seen.add(did)
+    if not tasks:
+        return {}
+
+    def one(task: tuple[str, dict, bool]) -> tuple[str, str]:
+        did, s, retry = task
+        sub = ctx.fork()
+        try:
+            d = sub.c.execute("SELECT * FROM drafts WHERE id=%s", (did,)).fetchone()
+            if not d:
+                return did, ""
+            return did, handle_signal(sub, d, s, retry=retry)
+        finally:
+            sub.c.close()
+
+    out: dict[str, str] = {}
+    if len(tasks) == 1:
+        k, v = one(tasks[0])
+        out[k] = v
+    else:
+        with ThreadPoolExecutor(max_workers=min(3, len(tasks))) as ex:
+            for k, v in ex.map(one, tasks):
+                out[k] = v
     return {k: v for k, v in out.items() if v}
 
 
