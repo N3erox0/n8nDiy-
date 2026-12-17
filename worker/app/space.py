@@ -18,12 +18,13 @@ from .clients.tdocs import TDocs, TDocsError, pick_id, pick_url
 log = logging.getLogger("tdocs")
 
 FOLDERS = ["素材文件夹", "素材文件夹/订阅", "素材文件夹/手工", "素材文件夹/官方素材", "选题卡",
-           "草稿箱", "发稿箱", "规则备忘", "规则备忘/修改记录", "规则备忘/写作回顾"]
+           "草稿箱", "规则备忘", "规则备忘/修改记录", "规则备忘/写作回顾"]
 LAYOUT_VERSION = 2
 
 SRC_TYPES = ["官方", "媒体", "公众号", "X", "关键词", "链接入表", "手工转存", "手工录入"]
-DTYPES = ["快讯", "长文", "图文"]
+DTYPES = ["短讯", "快讯", "长文", "图文"]
 TOPIC_STATUS = ["待推荐", "已推荐", "写稿", "已出稿", "作废"]
+CARD_STATUS = ["待发布", "已发布", "扩写中", "草稿", "已定稿", "放弃"]
 PUBLISH_STATUS = ["未发布", "已定稿", "已发布"]
 
 # 字段类型：text / number / checkbox / single / multi / url
@@ -32,28 +33,23 @@ LOG_FIELDS: list[F] = [("发生时间", "text"), ("环节", "text"), ("场次/�
                        ("对象链接", "url"), ("操作", "text"), ("错误类型", "text"), ("失败原因", "text"),
                        ("重试次数", "number"), ("活页提醒状态", "text"), ("记录时间", "text")]
 WORKBOOKS: dict[str, dict[str, list[F]]] = {
+    # 新选题卡表：勾选过的 AIHOT 线索才写进来，共 6 列；旧「选题登记」弃用
+    "自动工作流-选题卡": {
+        "选题卡": [("选题ID", "text"), ("标题", "text"), ("一手链接", "url"), ("关键事实", "text"),
+                 ("短讯正文", "text"), ("状态", "single", CARD_STATUS)],
+    },
     "内容工厂总表": {
-        "素材收集": [("标题", "text"), ("来源类型", "single", SRC_TYPES), ("原文链接", "url"), ("平台", "text"),
-                 ("发布人", "text"), ("发布时间", "text"), ("摘要", "text"), ("事实", "text"),
-                 ("观点/金句", "text"), ("品牌", "text"), ("主题", "text"), ("事实密度分", "number"),
-                 ("热度", "text"), ("素材文档", "url"),
-                 ("状态", "single", ["待补全", "丢弃", "候选", "已用", "失效"]), ("备注", "text")],
-        "选题登记": [("场次", "text"), ("选题来源", "single", ["热点", "指定", "日历", "手工"]),
-                 ("选题标题", "text"), ("理由", "text"), ("素材链接", "text"), ("选题分", "number"),
-                 ("等级", "single", ["A", "B", "C"]), ("是否上卡", "checkbox"), ("主题", "text"),
-                 ("品牌", "text"), ("官方原件", "url"), ("状态", "single", TOPIC_STATUS), ("备注", "text")],
-        "选题日历": [("事件日期", "text"), ("事件时间", "text"), ("事件", "text"), ("品牌·产品", "text"),
-                 ("官方链接", "url"), ("备注", "text")],
         "发文登记": [("标题", "text"), ("稿ID", "url"), ("选题ID", "text"), ("类型", "single", DTYPES),
                  ("字数", "number"), ("状态", "single", PUBLISH_STATUS), ("定稿时间", "text"),
                  ("定稿链接", "url"), ("发布渠道", "text"), ("发布时间", "text"), ("发布链接", "url"),
                  ("24h阅读", "number"), ("推送渠道", "text"), ("推送链接", "text")],
     },
-    "监控日志记录表": {name: LOG_FIELDS for name in ("订阅采集", "活页推送", "草稿生成", "定稿转存")},
+    "监控日志记录表": {name: LOG_FIELDS for name in ("订阅采集", "AIHOT拉取", "活页推送", "草稿生成", "定稿转存")},
 }
 TABLE_BOOK = {t: book for book, tables in WORKBOOKS.items() for t in tables}
-NEW_FIELDS = {"选题登记.主题", "选题登记.品牌", "选题日历.事件时间", "发文登记.推送渠道", "发文登记.推送链接"}
-BUSINESS_TABLES = ("素材收集", "选题登记", "选题日历", "发文登记")
+NEW_FIELDS: set[str] = set()
+BUSINESS_TABLES = ("发文登记", "选题卡")
+
 
 
 def _ftype(f: F) -> str:
@@ -189,7 +185,7 @@ class Space:
         done = set(self.layout.setdefault("migrated_tables", []))
         owners = {"素材收集": "materials", "选题登记": "topics", "发文登记": "drafts"}
         for table, old_sh in (self.layout.get("legacy_sheets") or {}).items():
-            if table in done:
+            if table in done or table not in TABLE_BOOK:
                 continue
             records = self.td.sheet_list_records(old_sh["file_id"], old_sh["sheet_id"])
             mapping = self.layout.setdefault("migration_map", {}).setdefault(table, {})

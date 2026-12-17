@@ -90,4 +90,4 @@ if [[ -w /etc/cron.d ]]; then echo "$CRON" > /etc/cron.d/cf-n8n; else echo "$CRO
 say "完成"
 echo "n8n:    http://127.0.0.1:5678 （账号 $N8N_OWNER_EMAIL，密码在 $SYS）"
 echo "状态:   curl -s -H 'X-Worker-Token: \$WORKER_TOKEN' http://127.0.0.1:8000/status"
-echo "手动跑: curl -s -X POST -H 'X-Worker-Token: \$WORKER_TOKEN' 'http://127.0.0.1:8000/jobs/collect?group=G1&wait=true'"
+echo "手动跑: curl -s -X POST -H 'X-Worker-Token: \$WORKER_TOKEN' 'http://127.0.0.1:8000/jobs/leads?wait=true'"

@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from . import prompts
 from .clients.deepseek import LLM, LLMError
 
-WORD_LIMITS = {"快讯": (500, 800), "长文": (3000, 5000), "图文": (0, 140)}
+WORD_LIMITS = {"短讯": (125, 160), "快讯": (500, 800), "长文": (3000, 5000), "图文": (0, 140)}
 SLOT_RE = re.compile(r"【配图\d+｜[^】]*】")
 
 
@@ -55,8 +55,13 @@ def run_pipeline(llm: LLM, topic: dict, dtype: str, style: str, mats: list[dict]
     src = materials_text(topic, mats, official_md)
     # ① 事实底稿
     fact_base = llm.chat(prompts.load("fact_base"), src, temperature=0.1, max_tokens=6000)
-    style_name = "style_官方资讯" if dtype == "快讯" else f"style_{style}"
-    style_txt = prompts.fill(style_name, opinion=opinion or "（无）", quotes=quotes or "（无）")
+    voice_rules = prompts.load("voice")
+    if dtype == "短讯":
+        write_name, style_txt = "flash", ""
+    else:
+        style_name = "style_官方资讯" if dtype == "快讯" else f"style_{style}"
+        style_txt = prompts.fill(style_name, opinion=opinion or "（无）", quotes=quotes or "（无）")
+        write_name = f"write_{dtype}"
     # ① 初稿（含 ② 配图位）
     user = f"事实底稿：\n{fact_base}\n\n选题：{topic['title']}\n理由：{'；'.join(topic.get('reasons') or [])}"
     if opinion:  # 不论文风都带上（官方资讯的文风提示词里没有观点位，之前会被丢掉）
@@ -65,23 +70,26 @@ def run_pipeline(llm: LLM, topic: dict, dtype: str, style: str, mats: list[dict]
         user += f"\n\n选题备注/角度（生文时参考，不当作新增事实）：{remark}"
     if dtype == "快讯" and not has_official_image:
         user += "\n\n（本篇没有官方图，不要写【官方图】）"
-    draft = llm.chat(_system(f"write_{dtype}", "rules_common") + "\n\n" + style_txt, user, temperature=0.6)
-    # ③ 文风改写
+    # 生成期就调用 human-writing（活人感写作，生成期规则），从第一稿起压住翻案腔和模板腔
+    gen_rules = "\n\n生成期文风规则（human-writing，MIT 协议）：\n" + prompts.load("third_party/human-writing-gen")
+    draft = llm.chat(_system(write_name, "rules_common") + "\n\n个人写作风格档案（voice）：\n" + voice_rules
+                     + gen_rules + ("\n\n" + style_txt if style_txt else ""), user, temperature=0.6)
+    # ③ 文风改写（短讯保留四段结构，只调表达）
     keep = f"作者备注/角度：{remark}（改写时保持这个角度）\n\n" if remark else ""
     restyle_sys = ("你是责任编辑。按下面的文风和规范改写稿件，事实、数字、引语、配图位一律不动，"
                    "只调整表达和段落组织。只输出改写后的完整 Markdown。\n\n" + keep + style_txt + "\n\n"
-                   + prompts.load("rules_common"))
+                   + voice_rules + "\n\n" + prompts.load("rules_common"))
     draft = llm.chat(restyle_sys, draft, temperature=0.5)
     # ④ 事实核对
     chk1 = llm.chat_json(prompts.load("fact_check"), f"事实底稿：\n{fact_base}\n\n稿件：\n{draft}", temperature=0.1)
     draft = chk1.get("text") or draft
-    # ⑤ 去 AI 味
-    scope = "light" if dtype == "图文" else "structural"
+    # ⑤ 去 AI 味：终稿调用 Humanizer-zh（MIT 协议），保事实与作者声音地改表达；长文再叠一层 human-writing 全文规则
+    scope = "light" if dtype in ("图文", "短讯") else "structural"
     hw = ""
     if dtype == "长文":
-        hw = "\n参考规则二（human-writing，MIT 协议）：\n" + prompts.load("third_party/human-writing")
+        hw = "\n补充规则（human-writing 全文，MIT 协议）：\n" + prompts.load("third_party/human-writing")
     de_sys = prompts.fill("de_ai", scope=scope, shuorenhua=prompts.load("third_party/shuorenhua-mini"),
-                          human_writing=hw)
+                          humanizer_zh=prompts.load("third_party/humanizer-zh"), human_writing=hw)
     draft = llm.chat(de_sys, draft, temperature=0.5)
     # ④ 再核对一次
     chk2 = llm.chat_json(prompts.load("fact_check"), f"事实底稿：\n{fact_base}\n\n稿件：\n{draft}", temperature=0.1)

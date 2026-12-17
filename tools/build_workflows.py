@@ -15,20 +15,16 @@ OUT = Path(__file__).resolve().parent.parent / "n8n" / "workflows"
 WORKER = "http://worker:8000"
 
 WORKFLOWS = [
-    ("cfWF01collect001", "WF-01 分组采集", True, [
-        ("G1 官方与英文", "30 6,16 * * *", "collect?group=G1"),
-        ("G2 关键词与X", "45 6,16 * * *", "collect?group=G2"),
-        ("G3 媒体与公众号", "0 7,17 * * *", "collect?group=G3"),
-    ]),
-    ("cfWF02manual0001", "WF-02 收素材", False, [("每10分钟", "*/10 * * * *", "manual")]),
-    ("cfWF03process001", "WF-03 选题加工", True, [("07:30 / 17:30", "30 7,17 * * *", "process")]),
-    ("cfWF04card000001", "WF-04 海外选题卡（早8）", True, [("08:00", "0 8 * * *", "card")]),
+    ("cfWF01aihot00001", "WF-01 AIHOT 线索选题卡", True, [("每天08:10", "10 8 * * *", "leads")]),
     ("cfWF07cleanup001", "WF-07 清理", True, [("每天00:30", "30 0 * * *", "cleanup")]),
     ("cfWF08review0001", "WF-08 每周写作回顾", True, [("每周一09:00", "0 9 * * 1", "writing_review")]),
-    ("cfWF09domestic01", "WF-09 国内热点卡（16点）", True, [("16:00", "0 16 * * *", "card_domestic")]),
 ]
-# 已下线：生文、改稿改为手动触发。文件会被删除，deploy.sh 会在 n8n 里取消发布。
-RETIRED = [("cfWF05generate01", "WF-05"), ("cfWF06revise0001", "WF-06")]
+# 已下线：旧订阅采集、素材加工/打分、旧选题卡、国内热点卡、手工收素材；生文/改稿改为手动触发。
+RETIRED = [
+    ("cfWF01collect001", "WF-01-old"), ("cfWF02manual0001", "WF-02"), ("cfWF03process001", "WF-03"),
+    ("cfWF04card000001", "WF-04"), ("cfWF05generate01", "WF-05"), ("cfWF06revise0001", "WF-06"),
+    ("cfWF09domestic01", "WF-09"),
+]
 
 
 def build(wid: str, name: str, keep_success: bool, triggers: list[tuple[str, str, str]]) -> dict:

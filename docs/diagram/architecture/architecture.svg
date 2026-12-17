@@ -1,0 +1,219 @@
+<svg viewBox="0 0 1560 1020" xmlns="http://www.w3.org/2000/svg">
+<style>
+  :root {
+    --bg: #0f172a; --bg-grid: #1e293b; --mask: #0f172a; --text: white; --text-muted: #94a3b8; --arrow: #64748b;
+    --color-primary-fill: rgba(8,51,68,0.4); --color-primary-stroke: #22d3ee;
+    --color-secondary-fill: rgba(6,78,59,0.4); --color-secondary-stroke: #34d399;
+    --color-tertiary-fill: rgba(76,29,149,0.4); --color-tertiary-stroke: #a78bfa;
+    --color-accent-fill: rgba(120,53,15,0.3); --color-accent-stroke: #fbbf24;
+    --color-alert-fill: rgba(136,19,55,0.4); --color-alert-stroke: #fb7185;
+    --color-connector-fill: rgba(251,146,60,0.3); --color-connector-stroke: #fb923c;
+    --color-neutral-fill: rgba(30,41,59,0.5); --color-neutral-stroke: #94a3b8;
+    --color-highlight-fill: rgba(59,130,246,0.3); --color-highlight-stroke: #60a5fa;
+  }
+  text { font-family: 'JetBrains Mono','Noto Sans SC','PingFang SC','SF Mono',monospace; }
+  .title { font-size:16px; font-weight:700; fill:var(--text); }
+  .region { font-size:10px; font-weight:600; fill:var(--color-accent-stroke); }
+  .name { font-size:12px; font-weight:600; fill:var(--text); text-anchor:middle; }
+  .sub { font-size:9px; fill:var(--text-muted); text-anchor:middle; }
+  .lab { font-size:8px; fill:var(--text-muted); }
+  .legend-t { font-size:9px; fill:var(--text); }
+</style>
+<defs>
+  <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
+    <path d="M 40 0 L 0 0 0 40" fill="none" stroke="var(--bg-grid)" stroke-width="0.5"/>
+  </pattern>
+  <marker id="arrow" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto"><polygon points="0 0,10 3.5,0 7" fill="var(--arrow)"/></marker>
+  <marker id="arrow-primary" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto"><polygon points="0 0,10 3.5,0 7" fill="var(--color-primary-stroke)"/></marker>
+  <marker id="arrow-secondary" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto"><polygon points="0 0,10 3.5,0 7" fill="var(--color-secondary-stroke)"/></marker>
+  <marker id="arrow-tertiary" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto"><polygon points="0 0,10 3.5,0 7" fill="var(--color-tertiary-stroke)"/></marker>
+  <marker id="arrow-alert" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto"><polygon points="0 0,10 3.5,0 7" fill="var(--color-alert-stroke)"/></marker>
+  <marker id="arrow-highlight" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto"><polygon points="0 0,10 3.5,0 7" fill="var(--color-highlight-stroke)"/></marker>
+</defs>
+<rect width="100%" height="100%" fill="var(--bg)"/>
+<rect width="100%" height="100%" fill="url(#grid)"/>
+
+<!-- region boundaries -->
+<rect x="30" y="70" width="640" height="190" rx="12" fill="none" stroke="var(--color-accent-stroke)" stroke-width="1" stroke-dasharray="8,4"/>
+<text x="42" y="86" class="region">外部数据源（99 个订阅源，sources.yaml）</text>
+<rect x="800" y="70" width="705" height="190" rx="12" fill="none" stroke="var(--color-accent-stroke)" stroke-width="1" stroke-dasharray="8,4"/>
+<text x="812" y="86" class="region">第三方服务（跨公网调用）</text>
+<rect x="30" y="300" width="1490" height="380" rx="12" fill="none" stroke="var(--color-highlight-stroke)" stroke-width="1" stroke-dasharray="8,4"/>
+<text x="42" y="318" class="region" style="fill:var(--color-highlight-stroke)">cf-n8n 宿主机 · docker compose（本机 5 容器）</text>
+<rect x="30" y="720" width="640" height="170" rx="12" fill="none" stroke="var(--color-accent-stroke)" stroke-width="1" stroke-dasharray="8,4"/>
+<text x="42" y="736" class="region">人工触发入口</text>
+
+<!-- ===== arrows (drawn before masks/boxes) ===== -->
+<!-- sources -> worker -->
+<path d="M150,240 C150,300 420,330 480,370" fill="none" stroke="var(--color-primary-stroke)" stroke-width="1.5" marker-end="url(#arrow-primary)"/>
+<path d="M350,240 C350,290 460,320 520,370" fill="none" stroke="var(--color-primary-stroke)" stroke-width="1.5" marker-end="url(#arrow-primary)"/>
+<path d="M550,240 C550,290 560,320 580,370" fill="none" stroke="var(--color-primary-stroke)" stroke-width="1.5" marker-end="url(#arrow-primary)"/>
+<text x="330" y="300" class="lab" fill="var(--color-primary-stroke)">HTTP 直连抓取（rss/page/wechat/kw_*）</text>
+
+<!-- n8n -> worker -->
+<path d="M290,440 L380,440" fill="none" stroke="var(--color-primary-stroke)" stroke-width="1.5" marker-end="url(#arrow-primary)"/>
+<text x="295" y="432" class="lab" fill="var(--color-primary-stroke)">cron 到点 POST /jobs/*</text>
+
+<!-- worker <-> rsshub -->
+<path d="M700,440 L790,440" fill="none" stroke="var(--color-secondary-stroke)" stroke-width="1.5" marker-end="url(#arrow-secondary)" marker-start="url(#arrow-secondary)"/>
+<text x="705" y="432" class="lab" fill="var(--color-secondary-stroke)">route 请求/返回（仅2源）</text>
+
+<!-- rsshub -> redis -->
+<path d="M980,440 L1060,435" fill="none" stroke="var(--color-connector-stroke)" stroke-width="1.5" marker-end="url(#arrow)"/>
+<text x="985" y="425" class="lab" fill="var(--color-connector-stroke)">缓存</text>
+
+<!-- worker <-> postgres -->
+<path d="M700,460 C900,470 1100,460 1300,445" fill="none" stroke="var(--color-tertiary-stroke)" stroke-width="1.5" marker-end="url(#arrow-tertiary)" marker-start="url(#arrow-tertiary)"/>
+<text x="900" y="485" class="lab" fill="var(--color-tertiary-stroke)">读写业务表（materials/topics/drafts/job_runs/monitor_logs...）</text>
+
+<!-- worker -> deepseek -->
+<path d="M620,370 C680,280 760,200 850,165" fill="none" stroke="var(--color-primary-stroke)" stroke-width="1.5" marker-end="url(#arrow-primary)"/>
+<text x="660" y="260" class="lab" fill="var(--color-primary-stroke)">生文/改稿/判断补料 API</text>
+
+<!-- worker <-> tdocs -->
+<path d="M650,370 C700,250 850,200 1015,165" fill="none" stroke="var(--color-secondary-stroke)" stroke-width="1.5" marker-end="url(#arrow-secondary)" marker-start="url(#arrow-secondary)"/>
+<text x="760" y="215" class="lab" fill="var(--color-secondary-stroke)">MCP 读写：4张总表+4张监控日志+定稿文档</text>
+
+<!-- worker <-> livepage -->
+<path d="M560,370 C600,230 1000,180 1180,165" fill="none" stroke="var(--color-highlight-stroke)" stroke-width="1.5" marker-end="url(#arrow-highlight)" marker-start="url(#arrow-highlight)"/>
+<text x="900" y="175" class="lab" fill="var(--color-highlight-stroke)">发布页面 · 读取活页数据表提交</text>
+
+<!-- worker -> twitterapi (dashed, not active) -->
+<path d="M700,400 C900,320 1200,220 1400,165" fill="none" stroke="var(--color-alert-stroke)" stroke-width="1.5" stroke-dasharray="4,4" marker-end="url(#arrow-alert)"/>
+<text x="1020" y="300" class="lab" fill="var(--color-alert-stroke)">X_API_KEY 未配置，当前不生效</text>
+
+<!-- livepage button -> livepage service -->
+<path d="M195,760 C400,650 900,500 1180,250" fill="none" stroke="var(--color-highlight-stroke)" stroke-width="1.5" stroke-dasharray="3,3" marker-end="url(#arrow-highlight)"/>
+<text x="330" y="650" class="lab" fill="var(--color-highlight-stroke)">提交「确认生文/改稿建议」</text>
+
+<!-- openclaw -> worker -->
+<path d="M495,760 C530,650 530,560 500,550" fill="none" stroke="var(--color-primary-stroke)" stroke-width="1.5" marker-end="url(#arrow-primary)"/>
+<text x="505" y="650" class="lab" fill="var(--color-primary-stroke)">POST /hooks/generate|revise（/pull）</text>
+
+<!-- ===== masks + boxes ===== -->
+<!-- sources B1-3 -->
+<rect x="60" y="120" width="180" height="120" rx="6" fill="var(--mask)"/>
+<rect x="60" y="120" width="180" height="120" rx="6" fill="var(--color-primary-fill)" stroke="var(--color-primary-stroke)" stroke-width="1.5"/>
+<text x="150" y="148" class="name">官方 / 英文媒体</text>
+<text x="150" y="164" class="sub">RSS · page</text>
+<text x="150" y="178" class="sub">G1 · 20 个</text>
+<text x="150" y="192" class="sub">06:30 / 16:30</text>
+
+<rect x="260" y="120" width="180" height="120" rx="6" fill="var(--mask)"/>
+<rect x="260" y="120" width="180" height="120" rx="6" fill="var(--color-primary-fill)" stroke="var(--color-primary-stroke)" stroke-width="1.5"/>
+<text x="350" y="148" class="name">公众号 / 国内媒体</text>
+<text x="350" y="164" class="sub">rss · wechat · page</text>
+<text x="350" y="178" class="sub">G3 · 37 个(含国内热点源)</text>
+<text x="350" y="192" class="sub">07:00 / 17:00</text>
+<text x="350" y="206" class="sub">少量经本地RSSHub转发</text>
+
+<rect x="460" y="120" width="180" height="120" rx="6" fill="var(--mask)"/>
+<rect x="460" y="120" width="180" height="120" rx="6" fill="var(--color-primary-fill)" stroke="var(--color-primary-stroke)" stroke-width="1.5"/>
+<text x="550" y="148" class="name">关键词检索</text>
+<text x="550" y="164" class="sub">GNews RSS · HN 搜索</text>
+<text x="550" y="178" class="sub">G2(部分) · 9 个</text>
+<text x="550" y="192" class="sub">06:45 / 16:45</text>
+
+<!-- services C1-4 -->
+<rect x="830" y="120" width="150" height="120" rx="6" fill="var(--mask)"/>
+<rect x="830" y="120" width="150" height="120" rx="6" fill="var(--color-primary-fill)" stroke="var(--color-primary-stroke)" stroke-width="1.5"/>
+<text x="905" y="155" class="name">DeepSeek LLM</text>
+<text x="905" y="172" class="sub">对话补全 API</text>
+<text x="905" y="186" class="sub">生文·改稿·补料判断</text>
+
+<rect x="995" y="120" width="150" height="120" rx="6" fill="var(--mask)"/>
+<rect x="995" y="120" width="150" height="120" rx="6" fill="var(--color-secondary-fill)" stroke="var(--color-secondary-stroke)" stroke-width="1.5"/>
+<text x="1070" y="155" class="name">腾讯文档 MCP</text>
+<text x="1070" y="172" class="sub">智能表 + 智能文档</text>
+<text x="1070" y="186" class="sub">总表4+监控4+定稿文档</text>
+
+<rect x="1160" y="120" width="150" height="120" rx="6" fill="var(--mask)"/>
+<rect x="1160" y="120" width="150" height="120" rx="6" fill="var(--color-highlight-fill)" stroke="var(--color-highlight-stroke)" stroke-width="1.5"/>
+<text x="1235" y="155" class="name">活页 LivePage</text>
+<text x="1235" y="172" class="sub">24hw.cn</text>
+<text x="1235" y="186" class="sub">选题卡/国内卡/改稿台/收素材</text>
+
+<rect x="1325" y="120" width="150" height="120" rx="6" fill="var(--mask)"/>
+<rect x="1325" y="120" width="150" height="120" rx="6" fill="none" stroke="var(--color-alert-stroke)" stroke-width="1.5" stroke-dasharray="5,3"/>
+<text x="1400" y="155" class="name">twitterapi.io</text>
+<text x="1400" y="172" class="sub">X 账号订阅 33 个</text>
+<text x="1400" y="186" class="sub" fill="var(--color-alert-stroke)">X_API_KEY 未配置</text>
+
+<!-- host components -->
+<rect x="70" y="390" width="220" height="100" rx="6" fill="var(--mask)"/>
+<rect x="70" y="390" width="220" height="100" rx="6" fill="var(--color-primary-fill)" stroke="var(--color-primary-stroke)" stroke-width="1.5"/>
+<text x="180" y="430" class="name">n8n</text>
+<text x="180" y="447" class="sub">n8nio/n8n:2.44.5</text>
+<text x="180" y="461" class="sub">调度器 · 7 条 cron · 只转发HTTP</text>
+
+<rect x="380" y="370" width="320" height="180" rx="8" fill="var(--mask)"/>
+<rect x="380" y="370" width="320" height="180" rx="8" fill="var(--color-highlight-fill)" stroke="var(--color-highlight-stroke)" stroke-width="1.5"/>
+<text x="540" y="410" class="name" style="font-size:13px">worker（FastAPI，cf-worker:local）</text>
+<text x="540" y="430" class="sub">业务编排核心</text>
+<text x="540" y="446" class="sub">采集 collect · 加工 process</text>
+<text x="540" y="461" class="sub">选题卡 card/card_domestic</text>
+<text x="540" y="476" class="sub">生文 /hooks/generate</text>
+<text x="540" y="491" class="sub">改稿 /hooks/revise · 推送 push</text>
+<text x="540" y="508" class="sub">鉴权 X-Worker-Token · advisory lock 防并发</text>
+<text x="540" y="524" class="sub">request_id 幂等 · job_runs 记录</text>
+
+<rect x="790" y="390" width="190" height="100" rx="6" fill="var(--mask)"/>
+<rect x="790" y="390" width="190" height="100" rx="6" fill="var(--color-secondary-fill)" stroke="var(--color-secondary-stroke)" stroke-width="1.5"/>
+<text x="885" y="430" class="name">RSSHub</text>
+<text x="885" y="447" class="sub">diygod/rsshub:latest</text>
+<text x="885" y="461" class="sub">本地路由 · 仅 2 源启用</text>
+
+<g transform="translate(1060,380)">
+  <rect x="0" y="10" width="150" height="90" rx="2" fill="var(--mask)"/>
+  <ellipse cx="75" cy="10" rx="75" ry="12" fill="var(--mask)"/>
+  <ellipse cx="75" cy="100" rx="75" ry="12" fill="var(--mask)"/>
+  <rect x="0" y="10" width="150" height="90" fill="var(--color-connector-fill)"/>
+  <ellipse cx="75" cy="10" rx="75" ry="12" fill="var(--color-connector-fill)" stroke="var(--color-connector-stroke)" stroke-width="1.5"/>
+  <ellipse cx="75" cy="100" rx="75" ry="12" fill="var(--color-connector-fill)" stroke="var(--color-connector-stroke)" stroke-width="1.5"/>
+  <line x1="0" y1="10" x2="0" y2="100" stroke="var(--color-connector-stroke)" stroke-width="1.5"/>
+  <line x1="150" y1="10" x2="150" y2="100" stroke="var(--color-connector-stroke)" stroke-width="1.5"/>
+  <text x="75" y="55" fill="var(--text)" font-size="11" font-weight="600" text-anchor="middle">Redis</text>
+  <text x="75" y="72" fill="var(--text-muted)" font-size="9" text-anchor="middle">rsshub 缓存</text>
+</g>
+
+<g transform="translate(1300,365)">
+  <rect x="0" y="12" width="190" height="105" rx="2" fill="var(--mask)"/>
+  <ellipse cx="95" cy="12" rx="95" ry="13" fill="var(--mask)"/>
+  <ellipse cx="95" cy="117" rx="95" ry="13" fill="var(--mask)"/>
+  <rect x="0" y="12" width="190" height="105" fill="var(--color-tertiary-fill)"/>
+  <ellipse cx="95" cy="12" rx="95" ry="13" fill="var(--color-tertiary-fill)" stroke="var(--color-tertiary-stroke)" stroke-width="1.5"/>
+  <ellipse cx="95" cy="117" rx="95" ry="13" fill="var(--color-tertiary-fill)" stroke="var(--color-tertiary-stroke)" stroke-width="1.5"/>
+  <line x1="0" y1="12" x2="0" y2="117" stroke="var(--color-tertiary-stroke)" stroke-width="1.5"/>
+  <line x1="190" y1="12" x2="190" y2="117" stroke="var(--color-tertiary-stroke)" stroke-width="1.5"/>
+  <text x="95" y="60" fill="var(--text)" font-size="11" font-weight="600" text-anchor="middle">Postgres · cf 库</text>
+  <text x="95" y="77" fill="var(--text-muted)" font-size="9" text-anchor="middle">materials/topics/drafts</text>
+  <text x="95" y="90" fill="var(--text-muted)" font-size="9" text-anchor="middle">draft_versions/job_runs</text>
+  <text x="95" y="103" fill="var(--text-muted)" font-size="9" text-anchor="middle">monitor_logs/kv/...</text>
+</g>
+
+<!-- manual trigger boxes -->
+<rect x="60" y="760" width="270" height="100" rx="6" fill="var(--mask)"/>
+<rect x="60" y="760" width="270" height="100" rx="6" fill="var(--color-highlight-fill)" stroke="var(--color-highlight-stroke)" stroke-width="1.5"/>
+<text x="195" y="796" class="name">活页按钮（人工）</text>
+<text x="195" y="814" class="sub">选题卡「确认生文/移入待选」</text>
+<text x="195" y="828" class="sub">国内卡「确认生文」· 改稿台建议</text>
+
+<rect x="360" y="760" width="270" height="100" rx="6" fill="var(--mask)"/>
+<rect x="360" y="760" width="270" height="100" rx="6" fill="var(--color-primary-fill)" stroke="var(--color-primary-stroke)" stroke-width="1.5"/>
+<text x="495" y="796" class="name">OpenClaw / 人工命令行</text>
+<text x="495" y="814" class="sub">/generate /revise /pull</text>
+<text x="495" y="828" class="sub">request_id 幂等 · wait=false 异步查询</text>
+
+<!-- title -->
+<text x="20" y="35" class="title">内容工厂系统架构</text>
+
+<!-- legend -->
+<rect x="1140" y="900" width="420" height="100" rx="8" fill="var(--mask)"/>
+<rect x="1140" y="900" width="420" height="100" rx="8" fill="var(--color-neutral-fill)" stroke="var(--color-neutral-stroke)" stroke-width="1"/>
+<text x="1155" y="918" class="legend-t" style="font-weight:700">图例</text>
+<circle cx="1160" cy="934" r="5" fill="var(--color-primary-fill)" stroke="var(--color-primary-stroke)"/><text x="1172" y="938" class="legend-t">数据采集 / 定时调用</text>
+<circle cx="1160" cy="952" r="5" fill="var(--color-secondary-fill)" stroke="var(--color-secondary-stroke)"/><text x="1172" y="956" class="legend-t">文档/缓存读写</text>
+<circle cx="1160" cy="970" r="5" fill="var(--color-tertiary-fill)" stroke="var(--color-tertiary-stroke)"/><text x="1172" y="974" class="legend-t">数据库存储</text>
+<circle cx="1360" cy="934" r="5" fill="var(--color-highlight-fill)" stroke="var(--color-highlight-stroke)"/><text x="1372" y="938" class="legend-t">核心服务 / 人工交互</text>
+<circle cx="1360" cy="952" r="5" fill="none" stroke="var(--color-alert-stroke)"/><text x="1372" y="956" class="legend-t">未启用（虚线）</text>
+</svg>

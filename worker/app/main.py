@@ -82,8 +82,8 @@ def run_job(name: str, params: dict[str, Any], at: datetime | None = None,
             prev = c.execute("SELECT error FROM job_runs WHERE job=%s AND id<%s ORDER BY id DESC LIMIT 1",
                              (name, rid)).fetchone()
             if not (prev and (prev["error"] or "").startswith(err[:80])):
-                category = {"collect": "订阅采集", "card": "活页推送", "card_domestic": "活页推送",
-                            "test_push": "活页推送", "revise": "定稿转存"}.get(name, "草稿生成")
+                category = {"leads": "AIHOT拉取", "test_push": "活页推送",
+                            "revise": "定稿转存"}.get(name, "草稿生成")
                 monitor.record(c, category, f"任务 {name}", err, session=str(at or ""), space=ctx.space)
             result = {"ok": False, "run_id": rid, "error": err, "http": 500,
                       "code": "LLM_FAILED" if isinstance(e, LLMError) else "INTERNAL"}
@@ -119,7 +119,7 @@ def status() -> dict:
     return {"secrets": config.secrets_status(),
             "tdocs": {"space_id": layout.get("space_id"), "sheets_ok": layout.get("sheets_ok"),
                       "sheets": {k: v.get("url") for k, v in (layout.get("sheets") or {}).items()}},
-            "livepage": {k: (lp.get(k) or {}).get("url") for k in ("card", "domestic", "report", "desk", "inbox")},
+            "livepage": {k: (lp.get(k) or {}).get("url") for k in ("card", "desk")},
             "last_runs": {r["job"]: {"ok": r["ok"], "at": r["started_at"].isoformat(),
                                      "error": (r["error"] or "")[:200] or None} for r in runs}}
 
@@ -130,8 +130,6 @@ def start_job(name: str, group: str | None = Query(None), at: str | None = Query
     if name not in JOBS:
         raise HTTPException(404, f"unknown job {name}")
     params: dict[str, Any] = {}
-    if name == "collect":
-        params["group"] = group or "G1"
     t_at = _parse_at(at)
     if wait:
         return run_job(name, params, t_at)

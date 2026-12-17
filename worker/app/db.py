@@ -146,6 +146,29 @@ CREATE TABLE IF NOT EXISTS draft_versions (
 );
 CREATE INDEX IF NOT EXISTS ix_dv_draft ON draft_versions(draft_id, version);
 
+CREATE TABLE IF NOT EXISTS leads (
+  id TEXT PRIMARY KEY,                 -- T20261217-01，同时作为选题ID
+  material_id TEXT,                    -- 对应的 materials.id（内部保存原文，不写旧素材表）
+  aihot_url TEXT,                      -- AIHOT 条目页
+  url TEXT,                            -- 原文直链（一手链接）
+  url_norm TEXT,
+  title TEXT,
+  source TEXT,                         -- 来源（官方博客/账号/媒体）
+  category TEXT,                       -- 模型发布/更新 等 6 类
+  direction TEXT,                      -- 金融/医疗/教育/…（无则空）
+  summary TEXT,
+  content_md TEXT,
+  key_facts TEXT,                      -- 关键事实：带数字或时间点的摘录
+  published_at TIMESTAMPTZ,
+  seq INT NOT NULL DEFAULT 0,          -- 同一批里的事件排序
+  status TEXT NOT NULL DEFAULT '候选',  -- 候选/已勾选/已生成
+  sheet_record_id TEXT,                -- 腾讯文档「自动工作流-选题卡」里的一行
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS ix_leads_status ON leads(status, created_at);
+CREATE INDEX IF NOT EXISTS ix_leads_url ON leads(url_norm);
+
 CREATE TABLE IF NOT EXISTS notices (
   id BIGSERIAL PRIMARY KEY,
   kind TEXT, title TEXT, body TEXT, url TEXT,

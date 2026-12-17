@@ -19,9 +19,7 @@ MAX_VERSION = 18           # v0.99
 FINAL_LABEL = "V1.0"
 ACT_TABLE = "act"
 ACT_COLUMNS = ["act", "note", "targets", "ver"]
-ACTS = ("改写", "定稿", "放弃", "重写", "推送")
-PUSH_TARGETS = ["腾讯文档"]          # 推送方式，后续接入的加在这里（jobs.PUSHERS 里写实现）
-DEFAULT_TARGETS = ["腾讯文档"]
+ACTS = ("改写", "定稿", "放弃", "重写")
 SLOT_RE = re.compile(r"【配图(\d+)｜([^｜】]*)｜([^】]*)】")
 OFFICIAL_TOKEN = "【官方图】"
 
@@ -81,12 +79,11 @@ def parse_action(values: dict) -> dict | None:
     note = str(values.get("note") or "").strip()
     if act == "改写" and not note:
         return None
-    targets = [t for t in PUSH_TARGETS if t in as_list(values.get("targets"))]
     try:
         ver = int(values.get("ver") or 0) or None
     except (TypeError, ValueError):
         ver = None
-    return {"act": act, "note": note[:1000], "targets": targets, "ver": ver}
+    return {"act": act, "note": note[:1000], "ver": ver}
 
 
 def _e(s: Any) -> str:
@@ -141,8 +138,8 @@ JS = r"""
   function lockAll(t){each(document.querySelectorAll('form.act'),function(f){
     each(f.querySelectorAll('button,textarea,input'),function(x){x.disabled=true;});});
     var n=document.getElementById('state');n.textContent=t;n.style.display='block';}
-  var DONE={'改写':'修改建议已收到，发 /pull 后出下一版，会推到服务号。','定稿':'已收到定稿，发 /pull 后改成 V1.0 并推送。',
-    '放弃':'已收到，发 /pull 后标成已放弃。','重写':'已收到，发 /pull 后重写一篇新的 v0.1。','推送':'已收到，发 /pull 后推送。'};
+  var DONE={'改写':'修改建议已收到，发 /pull 后出下一版，会推到服务号。','定稿':'已收到定稿，发 /pull 后改成 V1.0 并存入草稿箱。',
+    '放弃':'已收到，发 /pull 后标成已放弃。','重写':'已收到，发 /pull 后重写一篇新的 v0.1。'};
   each(document.querySelectorAll('form.act'),function(f){
     f.addEventListener('submit',function(ev){
       if(!window.fetch)return;
@@ -201,25 +198,10 @@ def page_html(d: dict, version_md: str, appendix_md: str, *, official_url: str |
     hidden = '<input type="hidden" name="act" value="{}">'
     action = f"./_data/{ACT_TABLE}"
     if final:
-        rows = []
-        for p in d.get("pushes") or []:
-            st = p.get("status")
-            link = (f'：<a href="{_e(p["url"])}" target="_blank" rel="noopener">打开</a>' if p.get("url") else "")
-            why = f"（{_e(p.get('error'))}）" if p.get("error") and st != "已推送" else ""
-            rows.append(f"<li>{_e(p.get('target'))}　{_e(st)}{link}{why}</li>")
-        if d.get("final_url"):
-            rows.append(f'<li>腾讯文档归档：<a href="{_e(d["final_url"])}" target="_blank" rel="noopener">打开</a></li>')
-        done = {p.get("target") for p in d.get("pushes") or [] if p.get("status") in ("已推送", "排队中")}
-        left = [t for t in PUSH_TARGETS if t not in done]
-        more = ""
-        if left:
-            chks = "".join(f'<label class="chk"><input type="checkbox" name="targets" value="{_e(t)}" checked>{_e(t)}</label>'
-                           for t in left)
-            more = (f'<form class="act" action="{action}" method="post">{hidden.format("推送")}{chks}'
-                    '<div class="row"><button type="submit" class="btn primary">推送</button></div>'
-                    '<p class="msg" role="status"></p></form>')
-        parts.append(f'<section class="box"><h2>已定稿 · 推送</h2><ul class="push">{"".join(rows) or "<li>还没推送</li>"}</ul>'
-                     f"{more}</section>")
+        link = (f'<li>腾讯文档草稿箱：<a href="{_e(d["final_url"])}" target="_blank" rel="noopener">打开</a></li>'
+                if d.get("final_url") else "<li>已定稿，等待进草稿箱</li>")
+        parts.append(f'<section class="box"><h2>已定稿 · 草稿箱</h2><ul class="push">{link}</ul>'
+                     '<p class="tip">定稿存入腾讯文档「草稿箱」文件夹，不写微信公众号草稿、不发布公众号。</p></section>')
     elif not gone:
         if ver >= MAX_VERSION:
             parts.append(f'<section class="box"><h2>已改到 {_e(version_label(MAX_VERSION))}</h2>'
@@ -235,11 +217,9 @@ def page_html(d: dict, version_md: str, appendix_md: str, *, official_url: str |
                          '<textarea name="note" maxlength="1000" placeholder="例：第二段太长，拆成两段；结尾加一句对普通用户的影响"></textarea>'
                          f'<div class="row"><button type="submit" class="btn primary">提交修改建议，出 {_e(version_label(ver + 1))}</button></div>'
                          '<p class="msg" role="status"></p></form></section>')
-        chks = "".join(f'<label class="chk"><input type="checkbox" name="targets" value="{_e(t)}"'
-                       f'{" checked" if t in DEFAULT_TARGETS else ""}>{_e(t)}</label>' for t in PUSH_TARGETS)
         parts.append(f'<section class="box"><h2>定稿</h2>'
-                     f'<p class="tip">定稿后标题改成 {FINAL_LABEL}，存进腾讯文档「发稿文件夹」，再推送到勾选的地方。</p>'
-                     f'<form class="act" action="{action}" method="post">{hidden.format("定稿")}{chks}'
+                     f'<p class="tip">定稿后标题改成 {FINAL_LABEL}，存入腾讯文档「草稿箱」文件夹；不写微信草稿、不发布公众号。</p>'
+                     f'<form class="act" action="{action}" method="post">{hidden.format("定稿")}'
                      f'<div class="row"><button type="submit" class="btn ok">定稿（{_e(label)} → {FINAL_LABEL}）</button></div>'
                      '<p class="msg" role="status"></p></form>'
                      f'<form class="act" action="{action}" method="post">{hidden.format("放弃")}'

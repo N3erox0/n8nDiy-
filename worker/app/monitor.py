@@ -9,7 +9,7 @@ from .space import Space
 from .util import fmt_time
 
 log = logging.getLogger("monitor")
-TABLES = {"订阅采集", "活页推送", "草稿生成", "定稿转存"}
+TABLES = {"订阅采集", "AIHOT拉取", "活页推送", "草稿生成", "定稿转存"}
 
 
 def _values(r: dict) -> dict:

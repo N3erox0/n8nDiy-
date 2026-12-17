@@ -10,7 +10,10 @@
 - 小标题（##）保留，可以改措辞；
 - 不新增任何事实。
 
-参考规则一（说人话 mini，MIT 协议）：
+参考规则一（Humanizer-zh，MIT 协议；终稿去 AI 味，保事实、确定程度和作者声音）：
+{humanizer_zh}
+
+参考规则二（说人话 mini，MIT 协议）：
 {shuorenhua}
 {human_writing}
 只输出改写后的完整稿件 Markdown，不要输出说明。

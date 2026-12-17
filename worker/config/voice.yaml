@@ -1,0 +1,114 @@
+version: 2
+profile: personal-voice
+
+perspective: hybrid
+perspective_notes:
+  - 技术拆解为骨架：参数、机制、成本、局限讲清楚
+  - 像跟同行说话，但先把事说清楚，不靠话术带节奏
+
+tone: plain_spoken
+tone_notes:
+  - 敢下判断，判断后面跟得住事实就行，不用铺路
+  - 口语只用于衔接和点缀，不用于套壳
+  - 朴素、具体，照顾受众阅读水平，能传递意思就好
+
+sentence:
+  target_chars: [24, 38]
+  max_chars: 60
+  paragraph_ideas: 1
+  allow_long_sentence_only_for: technical_mechanism
+  style: 言简意赅
+  no_forced_parallelism: true
+
+angle:
+  required: true
+  must_be_first_person: true
+  avoid_restating_aihot_summary: true
+
+outline:
+  required: true
+  min_sections: 3
+  max_sections: 5
+
+forbidden_phrases:
+  # 空词套话
+  - 赋能
+  - 抓手
+  - 闭环
+  - 生态位
+  - 重磅
+  - 率先
+  - 深度赋能
+  - 值得关注
+  - 不可忽视
+  - 全方位
+  - 多维度
+  - 新纪元
+  - 颠覆性
+  - 革命性
+  - 极大地
+  - 显著提升
+  - 让我们拭目以待
+  - 综上所述
+  - 总而言之
+  # 模板腔与路标句
+  - 是什么，不是什么
+  - 不是X而是Y
+  - 先说清楚
+  - 先说清
+  - 给你最不绕弯子的说法
+  - 简单直接地说
+  - 关键是知道
+  - 关键是
+  - 边界也要说清
+  - 边界也明白
+  - 这里有个坑
+  - 我的判断是
+  - 用一句大白话说清楚
+  - 这里要区分
+  - 记住两件事就够
+  - 这不意味着
+  - 最后，泼一盆必要的冷水
+
+reference_sentences:
+  - 那时机器离人很远。
+  - 这当然不是靠善意完成的。
+  - 最大的客户，通常会被照顾。
+  - 现在，这条路开始变窄了。
+
+writing_rules:
+  - 口语只用于衔接，不用于套壳
+  - 不要为格式对仗拼凑词语
+  - 按要表达的意思顺畅表达，言简意赅
+  - 照顾受众阅读水平，能传递意思就好
+  - 有局限就平实写出来，不用固定句式引出
+
+originality:
+  ngram_size: 8
+  max_overlap_ratio: 0.08
+  compare_against:
+    - primary_source_text
+    - aihot_summary
+  on_violation: rewrite_with_de_same_pass
+
+de_same:
+  enabled: true
+  prompt: de_same.md
+  preserve:
+    - facts
+    - numbers
+    - dates
+    - links
+  rewrite:
+    - sentence_structure
+    - clause_order
+    - transitions
+    - rhythm
+
+corpus:
+  status: partial
+  readable_samples: 3
+  pending_samples:
+    - 为何2027文旅新顶流，竟是“老己游”和“老登游”？
+    - Grok Bot 实测：一个下午之后，我想让它常驻桌面
+    - 清华大学邓志东教授：AI的真正考验，是在现实世界中安全地干活
