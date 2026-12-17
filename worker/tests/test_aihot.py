@@ -116,7 +116,7 @@ def test_three_gates_and_direction_limit():
     }
     out = aihot.select(items, assessments)
     ids = [x["id"] for x in out]
-    assert ids == ["a", "f1"]  # b 无数字、c 非一手、d 无直链；金融方向只留一条
+    assert ids == ["a", "f1", "f2"]  # b 无数字、c 非一手、d 无直链；同方向都保留供人工点选
     assert out[0]["category"] == "模型发布/更新"
 
 

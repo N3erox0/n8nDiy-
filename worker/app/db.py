@@ -159,6 +159,9 @@ CREATE TABLE IF NOT EXISTS leads (
   summary TEXT,
   content_md TEXT,
   key_facts TEXT,                      -- 关键事实：带数字或时间点的摘录
+  lanes TEXT,                          -- 来源：精选/日报/热点（多个用、连接）
+  reason TEXT,                         -- AIHOT 推荐理由
+  hot_rank INT,                        -- 热点榜名次（0 = 不在榜）
   published_at TIMESTAMPTZ,
   seq INT NOT NULL DEFAULT 0,          -- 同一批里的事件排序
   card_no INT,                         -- 选题卡上的显示编号（评论里「第几条」对应它）
@@ -170,6 +173,9 @@ CREATE TABLE IF NOT EXISTS leads (
 );
 ALTER TABLE leads ADD COLUMN IF NOT EXISTS card_no INT;
 ALTER TABLE leads ADD COLUMN IF NOT EXISTS remark TEXT;
+ALTER TABLE leads ADD COLUMN IF NOT EXISTS lanes TEXT;
+ALTER TABLE leads ADD COLUMN IF NOT EXISTS reason TEXT;
+ALTER TABLE leads ADD COLUMN IF NOT EXISTS hot_rank INT;
 CREATE INDEX IF NOT EXISTS ix_leads_status ON leads(status, created_at);
 CREATE INDEX IF NOT EXISTS ix_leads_url ON leads(url_norm);
 

@@ -141,6 +141,11 @@ def _lead_block(n: int, t: dict) -> str:
     tag = f"{cat}·{direction}" if direction else cat
     summary = f'<p class="sum">{_e(t.get("summary") or "")}</p>' if t.get("summary") else ""
     kf = f'<p class="kf">关键事实：{_e(t.get("key_facts") or "")}</p>' if t.get("key_facts") else ""
+    lanes = t.get("lanes") or ""
+    hot = f"热点#{t.get('hot_rank')}" if t.get("hot_rank") else ""
+    lane_txt = " / ".join(x for x in (lanes, hot) if x)
+    lane_p = f'<div class="tags">来源：{_e(lane_txt)}</div>' if lane_txt else ""
+    reason = f'<p class="kf">推荐理由：{_e(t.get("reason") or "")}</p>' if t.get("reason") else ""
     url = t.get("url") or ""
     link = (f'<li><span>一手链接</span><a href="{_e(url)}" target="_blank" rel="noopener">'
             f'{_e(t.get("source") or url)}</a></li>' if url.startswith("http") else "")
@@ -153,7 +158,7 @@ def _lead_block(n: int, t: dict) -> str:
     return (f'<article class="topic" data-tid="{tid}">'
             f'<h3><span class="no">{n}</span>{_e(t.get("title"))}</h3>'
             f'<div class="tags"><b>{_e(tag)}</b>｜{_e(t.get("source") or "")}｜{_e(fmt_time(t.get("published_at")))}</div>'
-            f'{summary}{kf}<ul class="links">{link}</ul>'
+            f'{lane_p}{summary}{reason}{kf}<ul class="links">{link}</ul>'
             f'<div class="ops">{form}</div><p class="msg" role="status"></p></article>')
 
 
@@ -168,8 +173,29 @@ def ordered_leads(leads: list[dict]) -> list[dict]:
     return out
 
 
-def leads_html(when: datetime, leads: list[dict]) -> str:
-    """AIHOT 候选线索的勾选页：按 6 类选题口径分组，每组内保持事件大小顺序。"""
+def _done_block(t: dict) -> str:
+    """已生成的选题：留在选题卡下方，可点回改稿台/草稿页，不再显示勾选按钮。"""
+    tid = _e(t["id"])
+    cat = t.get("category") or ""
+    direction = t.get("direction") or ""
+    tag = f"{cat}·{direction}" if direction else cat
+    url = t.get("url") or ""
+    link = (f'<li><span>一手链接</span><a href="{_e(url)}" target="_blank" rel="noopener">'
+            f'{_e(t.get("source") or url)}</a></li>' if url.startswith("http") else "")
+    dlink = ""
+    if t.get("draft_url"):
+        dlink = (f'<p class="kf">草稿：<a href="{_e(t["draft_url"])}" target="_blank" rel="noopener">'
+                 f'{_e(t.get("draft_title") or "去改稿 / 定稿")}</a>（{_e(t.get("draft_version") or "")} '
+                 f'{_e(t.get("draft_status") or "")}）</p>')
+    no = f'<span class="no">{_e(t.get("card_no") or "")}</span>' if t.get("card_no") else ""
+    return (f'<article class="topic done" data-tid="{tid}">'
+            f'<h3>{no}{_e(t.get("title"))}</h3>'
+            f'<div class="tags"><b>已生成</b>｜{_e(tag)}｜{_e(t.get("source") or "")}｜{_e(fmt_time(t.get("published_at")))}</div>'
+            f'{dlink}<ul class="links">{link}</ul></article>')
+
+
+def leads_html(when: datetime, leads: list[dict], generated: list[dict] | None = None) -> str:
+    """AIHOT 候选线索的勾选页：按 6 类选题口径分组，每组内保持事件大小顺序；已生成放下方。"""
     ordered = ordered_leads(leads)
     groups: dict[str, list[dict]] = {}
     for t in ordered:
@@ -183,6 +209,11 @@ def leads_html(when: datetime, leads: list[dict]) -> str:
             body.append(_lead_block(t.get("card_no") or n, t))
     if not n:
         body.append('<p class="hint">这一批没有通过三门槛（原文直链 / 一手信源 / 具体数字或时间点）的线索。</p>')
+    gen = generated or []
+    if gen:
+        body.append(f'<h2 class="grp-h">已生成<small>{len(gen)} 条，点草稿链接去改稿 / 定稿</small></h2>')
+        for t in gen:
+            body.append(_done_block(t))
     stamp = when.strftime("%Y/%m/%d %H:%M")
     return ("<!doctype html><html lang=\"zh-CN\"><head><meta charset=\"utf-8\">"
             "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1,viewport-fit=cover\">"
@@ -283,9 +314,9 @@ class Board:
         return self.layout[key]["proposal_id"]
 
     # ---------- 选题卡 ----------
-    def publish_leads(self, page_html: str, note: str) -> dict:
+    def publish_leads(self, page_html: str, note: str, quiet: bool = False) -> dict:
         pid = self._pid("card")
-        r = self.lp.publish(page_html, proposal_id=pid, note=note, quiet=False, filename="index.html")
+        r = self.lp.publish(page_html, proposal_id=pid, note=note, quiet=quiet, filename="index.html")
         if r.get("url"):
             self.layout["card"]["url"] = r["url"]
             self.save()

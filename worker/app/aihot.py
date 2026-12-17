@@ -149,7 +149,7 @@ def _parse_time(s: str | None, at: datetime | None = None) -> datetime | None:
     return None
 
 
-def parse_latest(md: str, at: datetime | None = None) -> list[dict]:
+def parse_latest(md: str, at: datetime | None = None, lane: str = "精选") -> list[dict]:
     """解析 /api/v1/agent/latest 的 Markdown。"""
     out: list[dict] = []
     order = 0
@@ -182,12 +182,12 @@ def parse_latest(md: str, at: datetime | None = None) -> list[dict]:
             "id": item_id(url), "title": title, "aihot_url": url, "original_url": original,
             "source": source, "published_at": _parse_time(pub_s, at), "category_tag": tag,
             "section": "", "summary": summary, "reason": reason, "content_md": "",
-            "reports": 1, "headline": False, "order": order,
+            "reports": 1, "headline": False, "order": order, "lanes": [lane],
         })
     return out
 
 
-def parse_daily(md: str, at: datetime | None = None) -> list[dict]:
+def parse_daily(md: str, at: datetime | None = None, lane: str = "日报") -> list[dict]:
     """解析 /api/v1/agent/daily 的 Markdown（按栏目）。"""
     out: list[dict] = []
     section = ""
@@ -234,6 +234,7 @@ def parse_daily(md: str, at: datetime | None = None) -> list[dict]:
                 "original_url": "", "source": source, "published_at": None, "category_tag": "",
                 "section": section, "summary": "", "reason": "", "content_md": "",
                 "reports": reports, "headline": bool(headline and headline in m.group(2)), "order": order,
+                "lanes": [lane], "hot_rank": 0,
             }
             continue
         mf = re.match(r"^-\s*(\d{1,2}-\d{1,2}\s+\d{1,2}:\d{2})\s*·\s*\[(.+?)\]\((https?://aihot\.news/items/[^)]+)\)\s*·\s*(.+)$", s)
@@ -245,11 +246,43 @@ def parse_daily(md: str, at: datetime | None = None) -> list[dict]:
                 "original_url": "", "source": mf.group(4).strip(), "published_at": _parse_time(mf.group(1), at),
                 "category_tag": "", "section": "快讯", "summary": "", "reason": "", "content_md": "",
                 "reports": 1, "headline": False, "order": order,
+                "lanes": [lane], "hot_rank": 0,
             })
             continue
         if pending and not s.startswith("- 相关："):
             pending["summary"] += (" " if pending["summary"] else "") + s
     flush()
+    return out
+
+
+def parse_hot(md: str, at: datetime | None = None) -> list[dict]:
+    """解析 /api/v1/agent/hot 的 Markdown（过去 48 小时 Top 10 热点事件）。"""
+    out: list[dict] = []
+    for block in re.split(r"\n(?=第\s*\d+\s*名)", md or ""):
+        m = re.match(r"\s*第\s*(\d+)\s*名：\[(.+?)\]\((https?://aihot\.news/items/[^)]+)\)", block)
+        if not m:
+            continue
+        rank, title, url = int(m.group(1)), m.group(2).strip(), m.group(3).strip()
+        src_line = ""
+        story = ""
+        for ln in block.split("\n")[1:]:
+            x = ln.strip()
+            if x.startswith("信源："):
+                src_line = x[3:].strip()
+            elif x.startswith("来龙去脉："):
+                story = x[5:].strip()
+        reports = 1
+        rm = re.search(r"（(\d+)\s*个）", src_line)
+        if rm:
+            reports = int(rm.group(1))
+        srcs = re.sub(r"（\d+\s*个）.*$", "", src_line).strip()
+        source = (srcs.split("、")[0].strip() if srcs else "AIHOT 热点")
+        out.append({
+            "id": item_id(url), "title": title, "aihot_url": url, "original_url": "",
+            "source": source, "published_at": None, "category_tag": "", "section": "热点",
+            "summary": "", "reason": "", "content_md": "", "reports": reports, "headline": False,
+            "order": rank, "lanes": ["热点"], "hot_rank": rank, "story_url": story,
+        })
     return out
 
 
@@ -297,20 +330,27 @@ def merge_items(latest: list[dict], daily: list[dict]) -> list[dict]:
             by[key] = e
             continue
         for f in ("source", "published_at", "summary", "reason", "original_url", "category_tag",
-                  "section", "content_md", "title"):
+                  "section", "content_md", "title", "story_url"):
             if not cur.get(f) and e.get(f):
                 cur[f] = e[f]
         cur["reports"] = max(cur.get("reports") or 1, e.get("reports") or 1)
         cur["headline"] = bool(cur.get("headline") or e.get("headline"))
         cur["order"] = min(cur.get("order") or 9999, e.get("order") or 9999)
+        lanes = list(dict.fromkeys((cur.get("lanes") or []) + (e.get("lanes") or [])))
+        cur["lanes"] = lanes
+        ranks = [x for x in (cur.get("hot_rank") or 0, e.get("hot_rank") or 0) if x]
+        cur["hot_rank"] = min(ranks) if ranks else 0
     return list(by.values())
 
 
 def fetch_candidates(at: datetime | None = None) -> list[dict]:
-    """拉 latest（全部公开动态，最多 30 条）+ daily（最新一期），合并去重。"""
-    latest_md = _get(f"{BASE}/api/v1/agent/latest?mode=all&limit=30")
+    """三个来源合并去重：精选（latest）+ 日报（daily）+ 热点（hot，Top 10）。"""
+    latest_md = _get(f"{BASE}/api/v1/agent/latest?limit=30")
     daily_md = _get(f"{BASE}/api/v1/agent/daily")
-    items = merge_items(parse_latest(latest_md, at), parse_daily(daily_md, at))
+    hot_md = _get(f"{BASE}/api/v1/agent/hot")
+    items = merge_items(merge_items(parse_latest(latest_md, at, lane="精选"),
+                                    parse_daily(daily_md, at, lane="日报")),
+                        parse_hot(hot_md, at))
     for it in items:
         if it.get("original_url"):
             continue
@@ -462,7 +502,8 @@ def _size_key(it: dict) -> tuple:
     reports = it.get("reports") or 1
     headline = 1 if it.get("headline") else 0
     cat = it.get("category") or ""
-    return (-reports, -headline, CATEGORY_ORDER.get(cat, 99), it.get("order") or 9999)
+    hot_rank = it.get("hot_rank") or 99
+    return (hot_rank, -reports, -headline, CATEGORY_ORDER.get(cat, 99), it.get("order") or 9999)
 
 
 def select(items: list[dict], assessments: dict[str, dict]) -> list[dict]:
@@ -485,16 +526,4 @@ def select(items: list[dict], assessments: dict[str, dict]) -> list[dict]:
                    key_facts=a.get("key_facts") or extract_key_facts(it.get("summary") or ""))
         passed.append(row)
     passed.sort(key=_size_key)
-    out: list[dict] = []
-    seen_dir: set[tuple[str, str]] = set()
-    for it in passed:
-        cat, direction = it["category"], it.get("direction") or ""
-        if DIRECTIONS.get(cat):
-            key = (cat, direction)
-            if key in seen_dir:
-                continue
-            seen_dir.add(key)
-        if any(fuzz.token_set_ratio(it.get("title") or "", x.get("title") or "") >= 88 for x in out):
-            continue
-        out.append(it)
-    return out
+    return passed

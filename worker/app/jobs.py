@@ -85,6 +85,41 @@ class Ctx:
 
 # ====================================================================== WF-01 AIHOT 线索
 
+def card_snapshot(c) -> tuple[list[dict], list[dict]]:
+    """选题卡要显示的两块：候选（含已勾选）+ 下方已生成（带草稿链接）。"""
+    active = c.execute("""SELECT * FROM leads WHERE status IN ('候选','已勾选')
+                          AND created_at > now() - interval '3 days'
+                          ORDER BY created_at DESC, seq ASC LIMIT 150""").fetchall()
+    gen_rows = c.execute("""SELECT * FROM leads WHERE status='已生成'
+                            AND created_at > now() - interval '7 days'
+                            ORDER BY coalesce(card_no,9999), created_at DESC LIMIT 90""").fetchall()
+    generated: list[dict] = []
+    for row in gen_rows:
+        g = dict(row)
+        d = c.execute("""SELECT title,page_url,status,version_label FROM drafts WHERE topic_id=%s
+                         ORDER BY created_at DESC LIMIT 1""", (g["id"],)).fetchone()
+        if d:
+            g.update(draft_title=d.get("title"), draft_url=d.get("page_url"),
+                     draft_status=d.get("status"), draft_version=d.get("version_label"))
+        generated.append(g)
+    return active, generated
+
+
+def refresh_card(ctx: Ctx, note: str = "更新") -> None:
+    """状态变化后立刻刷新选题卡（已生成移到下方）。"""
+    if not ctx.board.ready:
+        return
+    active, generated = card_snapshot(ctx.c)
+    for idx, row in enumerate(ordered_leads(active), 1):
+        if row.get("card_no") != idx:
+            ctx.c.execute("UPDATE leads SET card_no=%s, updated_at=now() WHERE id=%s", (idx, row["id"]))
+            row["card_no"] = idx
+    try:
+        ctx.board.publish_leads(leads_html(ctx.at, active, generated), note, quiet=True)
+    except Exception as e:  # noqa: BLE001
+        log.info("刷新选题卡失败：%s", e)
+
+
 def job_leads(ctx: Ctx, **_) -> dict:
     """拉 AIHOT latest + daily → 三门槛过滤 → 按事件大小排序 → 发活页选题卡等用户勾选。"""
     c, at = ctx.c, ctx.at
@@ -113,25 +148,24 @@ def job_leads(ctx: Ctx, **_) -> dict:
                      VALUES(%s,'library','aihot','AIHOT','AIHOT',%s,%s,%s,%s,%s,%s,%s,%s,%s,'候选',%s)""",
                   (mid, url, url_norm, host, it.get("source") or "", it.get("published_at"), it["title"],
                    summary, content, it.get("key_facts") or "", session_of(at)[1]))
+        lanes = "、".join(it.get("lanes") or [])
         c.execute("""INSERT INTO leads(id,material_id,aihot_url,url,url_norm,title,source,category,direction,
-                     summary,content_md,key_facts,published_at,seq,status)
-                     VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,'候选')""",
+                     summary,content_md,key_facts,lanes,reason,hot_rank,published_at,seq,status)
+                     VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,'候选')""",
                   (lid, mid, it.get("aihot_url"), url, url_norm, it["title"], it.get("source") or "",
                    it["category"], it.get("direction") or "", summary, content, it.get("key_facts") or "",
-                   it.get("published_at"), i))
+                   lanes, it.get("reason") or "", it.get("hot_rank") or 0, it.get("published_at"), i))
         saved.append(lid)
-    leads = c.execute("""SELECT * FROM leads WHERE status IN ('候选','已勾选')
-                         AND created_at > now() - interval '3 days'
-                         ORDER BY created_at DESC, seq ASC LIMIT 90""").fetchall()
-    for idx, row in enumerate(ordered_leads(leads), 1):
+    active, generated = card_snapshot(c)
+    for idx, row in enumerate(ordered_leads(active), 1):
         if row.get("card_no") != idx:
             c.execute("UPDATE leads SET card_no=%s, updated_at=now() WHERE id=%s", (idx, row["id"]))
             row["card_no"] = idx
     pub = None
     if ctx.board.ready:
-        pub = safe(ctx.board.publish_leads, leads_html(at, leads), f"{len(leads)} 个候选线索")
-    return {"fetched": len(items), "passed": len(chosen), "saved": saved, "on_card": len(leads),
-            "publish_status": (pub or {}).get("status")}
+        pub = safe(ctx.board.publish_leads, leads_html(at, active, generated), f"{len(active)} 个候选线索")
+    return {"fetched": len(items), "passed": len(chosen), "saved": saved, "on_card": len(active),
+            "generated_on_card": len(generated), "publish_status": (pub or {}).get("status")}
 
 
 # ====================================================================== 勾选 → 写表 → 短讯
@@ -251,6 +285,8 @@ def job_generate(ctx: Ctx, **_) -> dict:
             monitor.record(c, "草稿生成", "短讯生成", e, session=session_of(ctx.at)[0],
                            object_name=lead["title"], space=ctx.space)
             skipped.append(f"{lid}：生成失败")
+    if done:
+        refresh_card(ctx, "勾选已生成，移到下方")
     return {"drafts": done, "skipped": skipped}
 
 
