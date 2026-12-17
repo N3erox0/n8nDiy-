@@ -120,15 +120,16 @@ border:1px solid var(--rule);border-radius:10px;padding:10px 12px;resize:vertica
 .chk{display:inline-flex;align-items:center;gap:6px;margin:0 14px 6px 0;font-size:15px}
 .chk input{width:18px;height:18px;accent-color:var(--hi)}
 .row{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
-.btn{font:inherit;font-size:15px;min-height:42px;padding:0 18px;border-radius:10px;cursor:pointer;
-border:1px solid var(--hi);background:transparent;color:var(--hi)}
+.btn{font:inherit;font-size:16px;font-weight:600;min-height:50px;padding:0 22px;border-radius:12px;cursor:pointer;
+border:2px solid var(--hi);background:transparent;color:var(--hi);line-height:46px}
+a.btn{text-decoration:none;display:inline-block;text-align:center}
 .btn.primary{background:var(--hi);color:#fff}.btn.ok{background:var(--ok);border-color:var(--ok);color:#fff}
-a.btn{text-decoration:none}
 .btn.bad{border-color:var(--bad);color:var(--bad)}.btn[disabled]{opacity:.45;cursor:default}
 .msg{font-size:14px;margin:8px 0 0;min-height:1.4em}.msg.ok{color:var(--ok)}.msg.warn{color:var(--warn)}
 .msg.bad{color:var(--bad)}
 .notice{background:var(--hi-bg);color:var(--hi);border-radius:10px;padding:10px 12px;font-size:14px;margin:0 0 12px}
-.notice.ok{background:#E8F5EC;color:var(--ok)}
+.notice.ok{background:#E8F5EC;color:var(--ok);font-weight:600}
+.notice.warn{background:var(--warn-bg);color:var(--warn);font-weight:600}
 .navlink{font-size:14px;margin:0 0 10px}.navlink a{color:var(--hi);text-decoration:none}
 ul.push{margin:6px 0 0;padding-left:18px;font-size:15px}ul.push a{color:var(--hi)}
 """
@@ -140,6 +141,7 @@ JS = r"""
   function each(l,f){for(var i=0;i<l.length;i++)f(l[i]);}
   function say(f,c,t){var m=f.querySelector('.msg');if(m){m.className='msg '+c;m.textContent=t;}}
   function curLabel(){var e=document.querySelector('.ver');return e?e.textContent:'新版';}
+  function bustReload(){var u=location.href.replace(/&?t=\d+/g,'');u=u.split('#')[0];u+=(u.indexOf('?')>=0?'&':'?')+'t='+Date.now();location.href=u;}
   function state(t,cls){var n=document.getElementById('state');n.textContent=t;n.className='notice'+(cls?' '+cls:'');
     n.style.display='block';try{n.scrollIntoView({behavior:'smooth',block:'center'});}catch(e){}}
   function lockAll(t){each(document.querySelectorAll('form.act'),function(f){
@@ -152,10 +154,9 @@ JS = r"""
     '定稿':'已收到定稿，正在存入腾讯文档「草稿箱」，本页稍后自动刷新。',
     '放弃':'已收到，正在标成已放弃…','重写':'已收到，正在重写一篇新的 v0.1…',
     '扩写长文':'已收到，正在按同一选题生成长文，稍后会出现在改稿台。'};
-  function showAfter(){var a=document.getElementById('after');if(a)a.style.display='block';}
+  function showAfter(){var a=document.getElementById('after');if(a){a.style.display='block';try{a.scrollIntoView({behavior:'smooth',block:'center'});}catch(e){}}}
   var bw=document.getElementById('btn-wait');
-  if(bw)bw.addEventListener('click',function(){state('正在等待新版，本页会自动刷新。');
-    try{window.scrollTo({top:0,behavior:'smooth'});}catch(e){}});
+  if(bw)bw.addEventListener('click',function(){state('已刷新，正在等新版返回；完成后页面会自动显示新内容。','warn');bustReload();});
   (function(){
     var p=getPending(); if(!p)return;
     if(Number(VER)>Number(p.ver||0)){
@@ -166,9 +167,9 @@ JS = r"""
     }
     var waited=Math.floor((Date.now()-(p.at||Date.now()))/1000);
     if(waited>420){clearPending();return;}
-    lockAll('已提交，正在处理…（已等待 '+waited+' 秒）本页会自动刷新，不用重复提交。');
+    lockAll('已提交，正在改写…（已等待 '+waited+' 秒）本页会自动刷新成下一版，不用重复提交。');
     showAfter();
-    setTimeout(function(){location.reload();},6000);
+    setTimeout(bustReload,6000);
   })();
   each(document.querySelectorAll('form.act'),function(f){
     f.addEventListener('submit',function(ev){
@@ -191,7 +192,7 @@ JS = r"""
           setPending({ver:VER,act:row.act,at:Date.now()});
           lockAll(DONE[row.act]||'已收到。');
           showAfter();
-          setTimeout(function(){location.reload();},6000);
+          setTimeout(bustReload,6000);
         })['catch'](function(e){if(b)b.disabled=false;say(f,'bad',e.message);});
     });
   });
@@ -218,18 +219,7 @@ def page_html(d: dict, version_md: str, appendix_md: str, *, official_url: str |
             f'{_e(d.get("dtype"))} · {_e(d.get("style") or "")} · {int(d.get("words") or 0)} 字'
             + (f' · 配图位 {int(d.get("image_slots") or 0)}' if d.get("image_slots") else "")
             + f' · {_e(d.get("id"))}')
-    parts = [f'<p class="meta">{meta}</p>', f"<h1>{_e(title)}</h1>",
-             '<p class="notice" id="state" style="display:none"></p>']
-    desk_href = _e(desk_url or "#")
-    next_href = _e(next_url or desk_url or "#")
-    parts.append(f'<p class="navlink"><a href="{desk_href}">← 回到改稿台</a>　·　'
-                 f'<a href="{next_href}">下一篇未完成草稿 →</a></p>')
-    parts.append('<div class="box after" id="after" style="display:none"><h2>接下来</h2>'
-                 '<div class="row">'
-                 '<button type="button" class="btn" id="btn-wait">稍等片刻</button>'
-                 f'<a class="btn" href="{desk_href}">回到改稿台</a>'
-                 f'<a class="btn" href="{next_href}">继续改下一篇</a>'
-                 '</div><p class="tip">稍等片刻：留在本页等新版自动刷新；也可以先去改别的。</p></div>')
+    parts = [f'<p class="meta">{meta}</p>', f"<h1>{_e(title)}</h1>"]
     if gone:
         parts.append(f'<p class="notice">这篇已放弃。{_e(d.get("note") or "")}</p>')
     elif d.get("status") == "修改中":
@@ -241,13 +231,19 @@ def page_html(d: dict, version_md: str, appendix_md: str, *, official_url: str |
     if appendix_md.strip():
         parts.append(f'<details class="apx"><summary>附录：素材链接、核对结果、配图 prompt</summary>'
                      f"<pre>{_e(appendix_md.strip())}</pre></details>")
+    # 提交/等待的醒目状态条放在正文下方、操作区上方
+    parts.append('<p class="notice" id="state" style="display:none"></p>')
     hidden = '<input type="hidden" name="act" value="{}">'
     action = f"./_data/{ACT_TABLE}"
+    desk_href = _e(desk_url or "#")
+    next_href = _e(next_url or desk_url or "#")
     if final:
         link = (f'<li>腾讯文档草稿箱：<a href="{_e(d["final_url"])}" target="_blank" rel="noopener">打开</a></li>'
                 if d.get("final_url") else "<li>已定稿，等待进草稿箱</li>")
         parts.append(f'<section class="box"><h2>已定稿 · 草稿箱</h2><ul class="push">{link}</ul>'
-                     '<p class="tip">定稿存入腾讯文档「草稿箱」文件夹，不写微信公众号草稿、不发布公众号。</p></section>')
+                     '<p class="tip">定稿存入腾讯文档「草稿箱」文件夹，不写微信公众号草稿、不发布公众号。</p>'
+                     f'<div class="row"><a class="btn" href="{desk_href}">回到改稿台</a>'
+                     f'<a class="btn" href="{next_href}">下一篇未完成草稿 →</a></div></section>')
     elif not gone:
         if ver >= MAX_VERSION:
             parts.append(f'<section class="box"><h2>已改到 {_e(version_label(MAX_VERSION))}</h2>'
@@ -257,26 +253,36 @@ def page_html(d: dict, version_md: str, appendix_md: str, *, official_url: str |
                          '<p class="msg" role="status"></p></form></section>')
         else:
             parts.append(f'<section class="box"><h2>修改建议</h2>'
-                         '<p class="tip">写下要怎么改（哪段、改成什么、语气、长短都行），提交后大模型按建议改写，出下一版并推送。'
-                         "事实只用素材里有的，补不了的会在改动说明里写明。</p>"
+                         '<p class="tip">写下要怎么改（哪段、改成什么、语气、长短都行），提交后自动改写，出下一版。</p>'
                          f'<form class="act" action="{action}" method="post">{hidden.format("改写")}'
-                         '<textarea name="note" maxlength="1000" placeholder="例：第二段太长，拆成两段；结尾加一句对普通用户的影响"></textarea>'
+                         '<textarea name="note" maxlength="1000" placeholder="例：第二段太长，拆成两段；结尾写清影响谁"></textarea>'
                          f'<div class="row"><button type="submit" class="btn primary">提交修改建议，出 {_e(version_label(ver + 1))}</button></div>'
                          '<p class="msg" role="status"></p></form></section>')
-        parts.append(f'<section class="box"><h2>定稿</h2>'
-                     f'<p class="tip">定稿后标题改成 {FINAL_LABEL}，存入腾讯文档「草稿箱」文件夹；不写微信草稿、不发布公众号。</p>'
+        # 操作区：在修改建议和定稿之间
+        actions = ['<section class="box" id="after"><h2>下一步</h2><div class="row">',
+                   '<button type="button" class="btn" id="btn-wait">稍等片刻</button>',
+                   f'<a class="btn" href="{desk_href}">回到改稿台</a>',
+                   f'<a class="btn" href="{next_href}">继续改下一篇 →</a>',
+                   '</div>']
+        if d.get("dtype") == "短讯":
+            actions.append(f'<form class="act" action="{action}" method="post" style="margin-top:12px">{hidden.format("扩写长文")}'
+                           '<div class="row"><button type="submit" class="btn">扩写长文（3000–5000 字）</button></div>'
+                           '<p class="msg" role="status"></p></form>')
+        actions.append('<p class="tip">稍等片刻：留在本页等新版；也可先回改稿台或改下一篇。</p></section>')
+        parts.append("".join(actions))
+        parts.append(f'<section class="box"><h2>定稿 / 放弃</h2>'
+                     f'<p class="tip">定稿后标题改成 {FINAL_LABEL}，存入腾讯文档「草稿箱」；不写微信草稿、不发布公众号。</p>'
+                     '<div class="row">'
                      f'<form class="act" action="{action}" method="post">{hidden.format("定稿")}'
-                     f'<div class="row"><button type="submit" class="btn ok">定稿（{_e(label)} → {FINAL_LABEL}）</button></div>'
+                     f'<button type="submit" class="btn ok">定稿（{_e(label)} → {FINAL_LABEL}）</button>'
                      '<p class="msg" role="status"></p></form>'
                      f'<form class="act" action="{action}" method="post">{hidden.format("放弃")}'
-                     '<div class="row"><button type="submit" class="btn bad">放弃这篇</button></div>'
-                     '<p class="msg" role="status"></p></form></section>')
-        if d.get("dtype") == "短讯":
-            parts.append(f'<section class="box"><h2>扩写长文</h2>'
-                         '<p class="tip">短讯可独立发布；想写长文的话，按同一选题和素材另起一篇 3000–5000 字长文，从 v0.1 开始。</p>'
-                         f'<form class="act" action="{action}" method="post">{hidden.format("扩写长文")}'
-                         '<div class="row"><button type="submit" class="btn">扩写长文</button></div>'
-                         '<p class="msg" role="status"></p></form></section>')
+                     '<button type="submit" class="btn bad">放弃这篇</button>'
+                     '<p class="msg" role="status"></p></form>'
+                     '</div></section>')
+    else:
+        parts.append(f'<section class="box"><div class="row"><a class="btn" href="{desk_href}">回到改稿台</a>'
+                     f'<a class="btn" href="{next_href}">继续改下一篇 →</a></div></section>')
     page_title = f"{label}｜{title}"
     return ("<!doctype html><html lang=\"zh-CN\"><head><meta charset=\"utf-8\">"
             "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1,viewport-fit=cover\">"
