@@ -38,6 +38,10 @@ class FakeLLM:
     def _kind(self, system: str) -> str:
         if system.startswith("你是中文编辑，给下面这篇稿件"):
             return "de_ai"
+        if "去同质化重写" in system[:80]:
+            return "de_same"
+        if system.startswith("你是短讯编辑"):
+            return "short_fix"
         for k, v in self.p.items():
             if system.startswith(v[:60]):
                 return k
@@ -50,6 +54,8 @@ class FakeLLM:
             return "1. OpenAI 于 2026-12-17 发布 GPT-6。\n2. 上下文 200 万 token。"
         if k == "de_ai":
             return user
+        if k in ("de_same", "short_fix"):
+            return user.split("草稿：\n", 1)[-1].strip()
         return "# GPT-6 来了\n\n第一段：OpenAI 发布 GPT-6，上下文 200 万 token。\n\n第二段：这是判断。"
 
     def chat_json(self, system, user, **kw):

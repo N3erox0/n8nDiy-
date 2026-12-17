@@ -110,10 +110,12 @@ def refresh_card(ctx: Ctx, note: str = "更新") -> None:
     if not ctx.board.ready:
         return
     active, generated = card_snapshot(ctx.c)
-    for idx, row in enumerate(ordered_leads(active), 1):
-        if row.get("card_no") != idx:
-            ctx.c.execute("UPDATE leads SET card_no=%s, updated_at=now() WHERE id=%s", (idx, row["id"]))
-            row["card_no"] = idx
+    max_no = ctx.c.execute("SELECT coalesce(max(card_no),0) AS m FROM leads").fetchone()["m"]
+    for row in ordered_leads(active):
+        if not row.get("card_no"):
+            max_no += 1
+            ctx.c.execute("UPDATE leads SET card_no=%s, updated_at=now() WHERE id=%s", (max_no, row["id"]))
+            row["card_no"] = max_no
     try:
         ctx.board.publish_leads(leads_html(ctx.at, active, generated), note, quiet=True)
     except Exception as e:  # noqa: BLE001
@@ -166,10 +168,12 @@ def job_leads(ctx: Ctx, **_) -> dict:
                    lanes, it.get("reason") or "", it.get("hot_rank") or 0, it.get("published_at"), i))
         saved.append(lid)
     active, generated = card_snapshot(c)
-    for idx, row in enumerate(ordered_leads(active), 1):
-        if row.get("card_no") != idx:
-            c.execute("UPDATE leads SET card_no=%s, updated_at=now() WHERE id=%s", (idx, row["id"]))
-            row["card_no"] = idx
+    max_no = c.execute("SELECT coalesce(max(card_no),0) AS m FROM leads").fetchone()["m"]
+    for row in ordered_leads(active):
+        if not row.get("card_no"):
+            max_no += 1
+            c.execute("UPDATE leads SET card_no=%s, updated_at=now() WHERE id=%s", (max_no, row["id"]))
+            row["card_no"] = max_no
     pub = None
     if ctx.board.ready:
         pub = safe(ctx.board.publish_leads, leads_html(at, active, generated), f"{len(active)} 个候选线索")
@@ -767,6 +771,14 @@ def do_revise(ctx: Ctx, d: dict, suggestion: str) -> str:
     if d["dtype"] == "短讯":
         md = generate.dedupe_short(md)
     md = generate.trim_incomplete_tail(md)
+    if d["dtype"] == "短讯":
+        remark = d.get("topic_remark") or ""
+        issues = generate.short_lint(md, remark)
+        if issues:
+            md = generate.repair_short(ctx.llm, md, issues, remark)
+            md = generate.trim_incomplete_tail(generate.dedupe_short(md))
+            issues = generate.short_lint(md, remark)
+            log_items.append({"status": "检查", "what": "按短讯规则修复：" + ("；".join(issues) if issues else "已修复")})
     title = draft_page.body_of(md)[0] or d["title"]
     body = draft_page.body_of(md)[1]
     c.execute("""INSERT INTO draft_versions(draft_id,version,label,md,appendix_md,fact_base,check_json,change_log)

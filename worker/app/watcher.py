@@ -51,13 +51,17 @@ def _numbered_leads(c) -> list[dict]:
 
 
 def resolve_selection(c, text: str) -> list[str]:
-    """从评论文字里解析选题：支持 T20261217-03，或页面上的第几条编号（勾选 5 17 / 5、12）。"""
+    """从评论文字里解析选题：支持 T20261217-03；编号只认明确指令（勾选 5 17 / 选题 10 / 纯数字行）。"""
     text = text or ""
     ids = [x for x in TID_RE.findall(text)]
     rest = TID_RE.sub(" ", text)
-    nums: list[int] = []
-    if re.search(r"勾|选|做|要|处理", rest) or re.fullmatch(r"[\d\s,，、;；]+", rest.strip() or "x"):
-        nums = [int(x) for x in re.findall(r"\d{1,2}", rest)]
+    nums: list[int] = [int(x) for x in re.findall(r"选题\s*(\d{1,3})", rest)]
+    if not nums:
+        stripped = rest.strip()
+        m = re.match(r"^(?:请|帮我)?\s*(?:勾选|选中|选|做)\s*第?\s*([\d\s,，、;；条个号]+)$", stripped)
+        if m or re.fullmatch(r"[\d\s,，、;；]+", stripped or "x"):
+            source = m.group(1) if m else stripped
+            nums = [int(x) for x in re.findall(r"\d{1,3}", source)]
     leads = _numbered_leads(c)
     by_no = {r["card_no"]: r["id"] for r in leads if r.get("card_no")}
     for n in nums:
@@ -153,6 +157,12 @@ def _is_thread_event(e: dict) -> bool:
 
 
 def watch_loop(run_jobs: Callable[..., dict]) -> None:
+    # 一个部署只允许一个监听线程（多副本时避免重复消费评论）
+    lock = db.connect()
+    if not db.try_lock(lock, "watcher:livepage-feedback"):
+        lock.close()
+        log.info("已有另一个活页监听线程在运行，本进程跳过")
+        return
     lp = LivePage()
     c = db.connect()
     try:
@@ -199,6 +209,10 @@ def watch_loop(run_jobs: Callable[..., dict]) -> None:
     finally:
         try:
             c.close()
+        except Exception:  # noqa: BLE001
+            pass
+        try:
+            lock.close()
         except Exception:  # noqa: BLE001
             pass
 

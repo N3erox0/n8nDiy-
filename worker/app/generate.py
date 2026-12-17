@@ -4,9 +4,11 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
+import yaml
+
 from rapidfuzz import fuzz
 
-from . import prompts
+from . import config, prompts
 from .clients.deepseek import LLM, LLMError
 
 WORD_LIMITS = {"短讯": (125, 160), "快讯": (500, 800), "长文": (3000, 5000), "图文": (0, 140)}
@@ -115,6 +117,59 @@ def dedupe_short(md: str) -> str:
     return (f"# {title}\n\n{body}\n" if title else f"{body}\n")
 
 
+EXTRA_FORBIDDEN = ("据该公司称", "在其所知范围内", "他称这是", "相关数字均出自内部评估")
+
+
+def _forbidden_phrases() -> list[str]:
+    try:
+        data = yaml.safe_load((config.CONFIG_DIR / "voice.yaml").read_text(encoding="utf-8")) or {}
+        return [str(x) for x in (data.get("forbidden_phrases") or []) if x]
+    except Exception:  # noqa: BLE001
+        return []
+
+
+def short_lint(md: str, remark: str = "") -> list[str]:
+    """短讯硬规则检查，返回不通过的问题列表。"""
+    issues: list[str] = []
+    title, body = split_title(md, "")
+    if not title:
+        issues.append("缺少标题")
+    else:
+        title_len = len(re.sub(r"\s+", "", title))
+        if title_len > 20:
+            issues.append(f"标题超过 20 字（当前 {title_len} 字）")
+    n = count_words(body)
+    if not (120 <= n <= 170):
+        issues.append(f"正文约 {n} 字，应在 125–160 字左右")
+    allow_first = bool(re.search(r"第一人称|强观点|作者观点|我的观点|用我", remark or ""))
+    if not allow_first:
+        m = re.search(r"你(?:们)?|(?<!自)我(?:们)?|大家", body)
+        if m:
+            issues.append(f"出现人称「{m.group(0)}」，短讯默认不用你/我/我们/大家")
+    text = f"{title} {body}"
+    for phrase in list(_forbidden_phrases()) + list(EXTRA_FORBIDDEN):
+        if len(phrase) >= 2 and phrase in text:
+            issues.append(f"出现禁用表达「{phrase}」")
+    if dedupe_short(md).strip() != md.strip():
+        issues.append("有重复的句子或段落")
+    b = body.strip()
+    if b and b[-1] not in END_PUNCT:
+        issues.append("结尾没有写完")
+    if re.search(r"(之前的文章|上一篇文章|前文)", body) and not re.search(
+            r"(之前的文章|上一篇文章|前文).{0,40}(讲的是|写的是|介绍的是|说的是|内容)", body):
+        issues.append("提到之前的文章/前文，但没说清讲了什么")
+    return issues
+
+
+def repair_short(llm: LLM, md: str, issues: list[str], remark: str = "") -> str:
+    sys = prompts.fill("short_fix", issues="；".join(issues) or "无", remark=remark or "（无）")
+    try:
+        out = llm.chat(sys, md, temperature=0.4)
+        return out.strip() or md
+    except LLMError:
+        return md
+
+
 def de_ai_rewrite(llm: LLM, draft: str, dtype: str) -> str:
     """去 AI 味改写：Humanizer-zh 为主，叠说人话 mini；长文再加 human-writing 全文规则。"""
     scope = "light" if dtype in ("图文", "短讯") else "structural"
@@ -131,14 +186,15 @@ def run_pipeline(llm: LLM, topic: dict, dtype: str, style: str, mats: list[dict]
     src = materials_text(topic, mats, official_md)
     # ① 事实底稿
     fact_base = llm.chat(prompts.load("fact_base"), src, temperature=0.1, max_tokens=6000)
-    # 个人 voice 主要用于长文；短讯用 flash 自己的规则（客观冷静、去人称）
+    # 个人 voice 主要用于长文；短讯用 flash + rules_short（客观冷静、去人称）
     voice_rules = prompts.load("voice") if dtype == "长文" else ""
     if dtype == "短讯":
-        write_name, style_txt = "flash", prompts.load("flash")
+        write_name, base_rules, style_txt = "flash", "rules_short", ""
+        restyle_extra = prompts.load("flash")
     else:
         style_name = "style_官方资讯" if dtype == "快讯" else f"style_{style}"
         style_txt = prompts.fill(style_name, opinion=opinion or "（无）", quotes=quotes or "（无）")
-        write_name = f"write_{dtype}"
+        write_name, base_rules, restyle_extra = f"write_{dtype}", "rules_common", style_txt
     # ① 初稿（含 ② 配图位）
     user = f"事实底稿：\n{fact_base}\n\n选题：{topic['title']}\n理由：{'；'.join(topic.get('reasons') or [])}"
     if opinion:  # 不论文风都带上（官方资讯的文风提示词里没有观点位，之前会被丢掉）
@@ -149,15 +205,25 @@ def run_pipeline(llm: LLM, topic: dict, dtype: str, style: str, mats: list[dict]
         user += "\n\n（本篇没有官方图，不要写【官方图】）"
     # 生成期就调用 human-writing（活人感写作，生成期规则），从第一稿起压住翻案腔和模板腔
     gen_rules = "\n\n生成期文风规则（human-writing，MIT 协议）：\n" + prompts.load("third_party/human-writing-gen")
-    draft = llm.chat(_system(write_name, "rules_common")
+    draft = llm.chat(_system(write_name, base_rules)
                      + ("\n\n个人写作风格档案（voice）：\n" + voice_rules if voice_rules else "")
                      + gen_rules + ("\n\n" + style_txt if style_txt else ""), user, temperature=0.6)
     # ③ 文风改写（短讯保留四段结构，只调表达）
     keep = f"作者备注/角度：{remark}（改写时保持这个角度）\n\n" if remark else ""
     restyle_sys = ("你是责任编辑。按下面的文风和规范改写稿件，事实、数字、引语、配图位一律不动，"
-                   "只调整表达和段落组织。只输出改写后的完整 Markdown。\n\n" + keep + style_txt + "\n\n"
-                   + (voice_rules + "\n\n" if voice_rules else "") + prompts.load("rules_common"))
+                   "只调整表达和段落组织。只输出改写后的完整 Markdown。\n\n" + keep + restyle_extra + "\n\n"
+                   + (voice_rules + "\n\n" if voice_rules else "") + prompts.load(base_rules))
     draft = llm.chat(restyle_sys, draft, temperature=0.5)
+    if dtype == "短讯":
+        # 去同质化：对比 AIHOT 摘要/原文重写表达，降低照搬来源句式
+        t0, b0 = split_title(draft, topic["title"])
+        try:
+            b1 = llm.chat(prompts.load("de_same"), f"一手来源 / AIHOT 摘要：\n{src[:6000]}\n\n草稿：\n{b0}",
+                          temperature=0.4).strip()
+            if b1:
+                draft = f"# {t0}\n\n{b1}\n"
+        except LLMError:
+            pass
     # ④ 事实核对
     chk1 = llm.chat_json(prompts.load("fact_check"), f"事实底稿：\n{fact_base}\n\n稿件：\n{draft}", temperature=0.1)
     draft = chk1.get("text") or draft
@@ -166,9 +232,16 @@ def run_pipeline(llm: LLM, topic: dict, dtype: str, style: str, mats: list[dict]
     # ④ 再核对一次
     chk2 = llm.chat_json(prompts.load("fact_check"), f"事实底稿：\n{fact_base}\n\n稿件：\n{draft}", temperature=0.1)
     draft = chk2.get("text") or draft
+    short_issues: list[str] = []
     if dtype == "短讯":
         draft = dedupe_short(draft)
     draft = trim_incomplete_tail(draft)
+    if dtype == "短讯":
+        short_issues = short_lint(draft, remark)
+        if short_issues:
+            draft = repair_short(llm, draft, short_issues, remark)
+            draft = trim_incomplete_tail(dedupe_short(draft))
+            short_issues = short_lint(draft, remark)
     title, body = split_title(draft, topic["title"])
     # 配图 prompt
     slots = SLOT_RE.findall(body)
@@ -193,8 +266,11 @@ def run_pipeline(llm: LLM, topic: dict, dtype: str, style: str, mats: list[dict]
         "核对结果：" + check_line,
         image_part,
     ]))
+    if dtype == "短讯":
+        check_line += "；短讯检查：" + ("通过" if not short_issues else "仍有问题：" + "；".join(short_issues))
     return DraftResult(title=title, body_md=body, appendix_md=appendix, fact_base=fact_base,
                        check={"line": check_line, "issues": (chk1.get("issues") or []) + (chk2.get("issues") or []),
+                              "short_issues": short_issues,
                               "numbers_ok": numbers_ok, "quotes_ok": quotes_ok, "unverified": unverified},
                        words=count_words(body), image_slots=len(slots))
 
@@ -207,7 +283,7 @@ def revise_with_llm(llm: LLM, fact_base: str, numbered_body: str, instructions: 
             f"作者已改（不要动）：{', '.join(map(str, user_edited)) or '（无）'}\n\n"
             + (f"背景（只作参考，本次以整体意见为准）：\n{context}\n\n" if context else "")
             + f"整体意见：{overall or '（无）'}")
-    style_block = prompts.load("flash") if dtype == "短讯" else (
+    style_block = (prompts.load("flash") + "\n\n" + prompts.load("rules_short")) if dtype == "短讯" else (
         "\n\n个人写作风格档案（voice）：\n" + prompts.load("voice") if dtype == "长文" else "")
     sys = (prompts.load("revise") + ("\n\n" + style_block if style_block else "")
            + "\n\n生成期文风规则（human-writing，MIT 协议）：\n" + prompts.load("third_party/human-writing-gen"))

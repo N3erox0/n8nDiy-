@@ -35,6 +35,8 @@ def test_resolve_selection_by_number_and_id():
     assert watcher.resolve_selection(FakeC(ls), "勾选 2、1") == ["T20261217-02", "T20261217-01"]
     assert watcher.resolve_selection(FakeC(ls), "勾选 T20261217-02") == ["T20261217-02"]
     assert watcher.resolve_selection(FakeC(ls), "随便说一句") == []
+    assert watcher.resolve_selection(FakeC(ls), "我觉得这个要 10 分") == []
+    assert watcher.resolve_selection(FakeC(ls), "对选题2生成一条140字的观点短评") == ["T20261217-02"]
 
 
 def test_handle_comment_selects_and_replies():
