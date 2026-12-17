@@ -226,8 +226,6 @@ def desk_markdown(notices: list[dict], drafts: list[dict], at: datetime) -> str:
         link = f"[去改稿 / 定稿]({d['page_url']})" if d.get("page_url") else "—"
         lines.append(f"{d.get('version_label')} · {d.get('status')} · {link}")
         lines.append("")
-    lines += ["---", "", "说明：每篇短讯的改稿、定稿、放弃都在自己的草稿页操作；点完几秒内自动处理，不用再手动 /pull。",
-              "定稿后存入腾讯文档「草稿箱」，不写微信公众号草稿、不发布公众号。"]
     return "\n".join(lines) + "\n"
 
 

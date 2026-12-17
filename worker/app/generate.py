@@ -50,6 +50,17 @@ def _system(*names: str, **kw: str) -> str:
     return "\n\n".join(prompts.fill(n, **kw) for n in names)
 
 
+def de_ai_rewrite(llm: LLM, draft: str, dtype: str) -> str:
+    """去 AI 味改写：Humanizer-zh 为主，叠说人话 mini；长文再加 human-writing 全文规则。"""
+    scope = "light" if dtype in ("图文", "短讯") else "structural"
+    hw = ""
+    if dtype == "长文":
+        hw = "\n补充规则（human-writing 全文，MIT 协议）：\n" + prompts.load("third_party/human-writing")
+    de_sys = prompts.fill("de_ai", scope=scope, shuorenhua=prompts.load("third_party/shuorenhua-mini"),
+                          humanizer_zh=prompts.load("third_party/humanizer-zh"), human_writing=hw)
+    return llm.chat(de_sys, draft, temperature=0.5)
+
+
 def run_pipeline(llm: LLM, topic: dict, dtype: str, style: str, mats: list[dict], official_md: str | None,
                  opinion: str = "", quotes: str = "", has_official_image: bool = False, remark: str = "") -> DraftResult:
     src = materials_text(topic, mats, official_md)
@@ -84,13 +95,7 @@ def run_pipeline(llm: LLM, topic: dict, dtype: str, style: str, mats: list[dict]
     chk1 = llm.chat_json(prompts.load("fact_check"), f"事实底稿：\n{fact_base}\n\n稿件：\n{draft}", temperature=0.1)
     draft = chk1.get("text") or draft
     # ⑤ 去 AI 味：终稿调用 Humanizer-zh（MIT 协议），保事实与作者声音地改表达；长文再叠一层 human-writing 全文规则
-    scope = "light" if dtype in ("图文", "短讯") else "structural"
-    hw = ""
-    if dtype == "长文":
-        hw = "\n补充规则（human-writing 全文，MIT 协议）：\n" + prompts.load("third_party/human-writing")
-    de_sys = prompts.fill("de_ai", scope=scope, shuorenhua=prompts.load("third_party/shuorenhua-mini"),
-                          humanizer_zh=prompts.load("third_party/humanizer-zh"), human_writing=hw)
-    draft = llm.chat(de_sys, draft, temperature=0.5)
+    draft = de_ai_rewrite(llm, draft, dtype)
     # ④ 再核对一次
     chk2 = llm.chat_json(prompts.load("fact_check"), f"事实底稿：\n{fact_base}\n\n稿件：\n{draft}", temperature=0.1)
     draft = chk2.get("text") or draft
@@ -132,7 +137,9 @@ def revise_with_llm(llm: LLM, fact_base: str, numbered_body: str, instructions: 
             f"作者已改（不要动）：{', '.join(map(str, user_edited)) or '（无）'}\n\n"
             + (f"背景（只作参考，本次以整体意见为准）：\n{context}\n\n" if context else "")
             + f"整体意见：{overall or '（无）'}")
-    return llm.chat_json(prompts.load("revise"), user, temperature=0.3)
+    sys = (prompts.load("revise") + "\n\n个人写作风格档案（voice）：\n" + prompts.load("voice")
+           + "\n\n生成期文风规则（human-writing，MIT 协议）：\n" + prompts.load("third_party/human-writing-gen"))
+    return llm.chat_json(sys, user, temperature=0.3)
 
 
 def check_blocks(llm: LLM, fact_base: str, text: str) -> dict:

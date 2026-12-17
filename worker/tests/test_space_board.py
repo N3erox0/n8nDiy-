@@ -63,7 +63,7 @@ def test_desk_markdown():
     assert "本轮选题 · 短讯确认" in md and "### 2. OpenAI 发布 GPT-6" in md
     assert "**短讯标题**" in md and "第一段 140 字短讯正文。" in md
     assert "[去改稿 / 定稿](https://space.24haowan.com/p/1)" in md
-    assert "订阅采集失败" not in md and "最新提醒" not in md and "「草稿箱」" in md
+    assert "订阅采集失败" not in md and "最新提醒" not in md and "说明：" not in md
 
 
 def test_draft_versions():

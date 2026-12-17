@@ -632,6 +632,13 @@ def do_revise(ctx: Ctx, d: dict, suggestion: str) -> str:
     ver = d["version"] + 1
     label = draft_page.version_label(ver)
     md = revise.join_blocks(new_blocks)
+    # 改稿后同样过一遍去 AI 味 + 事实核对，避免改稿把 AI 腔带回来
+    md = generate.de_ai_rewrite(ctx.llm, md, d["dtype"])
+    try:
+        chk = generate.check_blocks(ctx.llm, fact_base, md)
+        md = chk.get("text") or md
+    except LLMError:
+        pass
     title = draft_page.body_of(md)[0] or d["title"]
     body = draft_page.body_of(md)[1]
     c.execute("""INSERT INTO draft_versions(draft_id,version,label,md,appendix_md,fact_base,check_json,change_log)
