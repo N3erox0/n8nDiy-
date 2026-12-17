@@ -21,9 +21,15 @@ def add(c, kind: str, title: str, url: str | None = None, body: str = "") -> Non
 
 
 def active_drafts(c) -> list[dict]:
+    """改稿台只显示新链路（AIHOT 线索）的短讯草稿。"""
     return c.execute(
-        "SELECT id,title,dtype,version_label,status,page_url FROM drafts WHERE status = ANY(%s) "
-        "ORDER BY created_at DESC LIMIT 30", (list(ACTIVE),)).fetchall()
+        """SELECT d.id,d.title,d.dtype,d.version_label,d.status,d.page_url,d.topic_id,
+                  l.title AS lead_title,l.card_no,l.key_facts,l.url AS lead_url,
+                  coalesce((SELECT dv.md FROM draft_versions dv WHERE dv.draft_id=d.id
+                            ORDER BY dv.version DESC,dv.id DESC LIMIT 1),'') AS body_md
+           FROM drafts d JOIN leads l ON l.id=d.topic_id
+           WHERE d.status = ANY(%s)
+           ORDER BY coalesce(l.card_no,9999), d.created_at DESC LIMIT 30""", (list(ACTIVE),)).fetchall()
 
 
 def flush(c, board: Board | None = None) -> int:

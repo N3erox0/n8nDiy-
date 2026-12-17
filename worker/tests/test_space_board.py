@@ -54,13 +54,16 @@ def test_row_helpers():
 
 
 def test_desk_markdown():
-    md = board.desk_markdown([{"title": "新草稿·短讯：x", "url": "https://space.24haowan.com/p/1",
-                               "created_at": datetime(2026, 12, 17, 9, tzinfo=TZ)}],
-                             [{"id": "T20261217-01-短讯", "title": "x", "dtype": "短讯", "version_label": "v0.3",
-                               "status": "待确认", "page_url": "https://space.24haowan.com/p/1"}],
+    md = board.desk_markdown([], [{"id": "A20261217-01-短讯", "topic_id": "A20261217-01",
+                                   "title": "短讯标题", "lead_title": "OpenAI 发布 GPT-6", "card_no": 2,
+                                   "dtype": "短讯", "version_label": "v0.1", "status": "待确认",
+                                   "page_url": "https://space.24haowan.com/p/1",
+                                   "body_md": "# 短讯标题\n\n第一段 140 字短讯正文。"}],
                              datetime(2026, 12, 17, 9, tzinfo=TZ))
-    assert "| x（短讯） | v0.3 | 待确认 | [打开](https://space.24haowan.com/p/1) |" in md
-    assert "「草稿箱」" in md and "发稿箱" not in md
+    assert "本轮选题 · 短讯确认" in md and "### 2. OpenAI 发布 GPT-6" in md
+    assert "**短讯标题**" in md and "第一段 140 字短讯正文。" in md
+    assert "[去改稿 / 定稿](https://space.24haowan.com/p/1)" in md
+    assert "订阅采集失败" not in md and "最新提醒" not in md and "「草稿箱」" in md
 
 
 def test_draft_versions():

@@ -781,7 +781,22 @@ def job_test_push(ctx: Ctx, **_) -> dict:
 
 def job_pull(ctx: Ctx, **_) -> dict:
     """自动拉取：处理选题卡勾选 + 草稿页按钮（定时每分钟跑）。"""
-    return {"generate": job_generate(ctx), "revise": job_revise(ctx)}
+    out: dict[str, Any] = {}
+    if db.try_lock(ctx.c, "job:generate"):
+        try:
+            out["generate"] = job_generate(ctx)
+        finally:
+            db.unlock(ctx.c, "job:generate")
+    else:
+        out["generate"] = {"busy": True}
+    if db.try_lock(ctx.c, "job:revise"):
+        try:
+            out["revise"] = job_revise(ctx)
+        finally:
+            db.unlock(ctx.c, "job:revise")
+    else:
+        out["revise"] = {"busy": True}
+    return out
 
 
 JOBS: dict[str, Callable[..., dict]] = {

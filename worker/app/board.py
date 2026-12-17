@@ -19,6 +19,7 @@ from typing import Any
 from . import db
 from .aihot import CATEGORY_ORDER
 from .clients.livepage import LivePage, as_list, row_id, row_ok, row_values
+from . import draft_page
 from .draft_page import ACT_COLUMNS as DRAFT_ACT_COLUMNS
 from .draft_page import ACT_TABLE as DRAFT_ACT_TABLE
 from .draft_page import parse_action as parse_draft_action
@@ -206,30 +207,27 @@ def _cell(s: Any) -> str:
 
 
 def desk_markdown(notices: list[dict], drafts: list[dict], at: datetime) -> str:
-    lines = [f"# 改稿台", "", f"更新于 {at.strftime('%Y/%m/%d %H:%M')}", "", "## 最新提醒", ""]
-    if not notices:
-        lines.append("暂无。")
-    for n in notices:
-        t = fmt_time(n.get("created_at"))
-        link = f"　[打开]({n['url']})" if n.get("url") else ""
-        lines.append(f"- {t[5:]}｜{n.get('title')}{link}")
-    lines += ["", "## 进行中的稿件", ""]
+    """改稿台：只列本轮勾选的选题和生成的短讯，供确认/改稿/定稿。"""
+    lines = ["# 改稿台", "", f"更新于 {at.strftime('%Y/%m/%d %H:%M')}", "", "## 本轮选题 · 短讯确认", ""]
     if not drafts:
-        lines.append("暂无。")
-    else:
-        lines += ["| 稿件 | 版本 | 状态 | 草稿页 |", "|---|---|---|---|"]
-        for d in drafts:
-            pg = f"[打开]({d['page_url']})" if d.get("page_url") else "—"
-            lines.append(f"| {short(d.get('title') or '', 22)}（{d.get('dtype') or ''}） | {d.get('version_label')} | "
-                         f"{d.get('status')} | {pg} |")
-    lines += ["", "## 怎么改稿", "",
-              "每篇草稿有自己的页面（活页文件夹「内容工厂 · 草稿」），每出一版推送一次：",
-              "",
-              "1. 在草稿页底部写修改建议，提交后大模型按建议改写，出下一版（v0.1 → v0.2 … v0.9 → v0.91 … v0.99）。",
-              "2. 满意了点「定稿」：标题改成 V1.0，存入腾讯文档「草稿箱」文件夹；不写微信公众号草稿、不发布公众号。",
-              "3. 不要了点「放弃」；改到 v0.99 还不满意，页面上会建议「重写一篇」。",
-              "", "草稿页上点完按钮，在 OpenClaw 发 /pull 才会处理（不拉不改）；也可以直接发 /revise 带上稿件 ID 和建议。",
-              "改稿失败时建议会保留，下次 /pull 自动重试。发文登记表只记录定稿与发布结果。"]
+        lines.append("这一轮还没有勾选生成短讯。去选题卡勾选，几秒后会出现在这里。")
+    for d in drafts:
+        no = f"{d.get('card_no')}. " if d.get("card_no") else ""
+        lines += [f"### {no}{d.get('lead_title') or d.get('title') or ''}", ""]
+        md = d.get("body_md") or ""
+        title, body = draft_page.body_of(md)
+        if title:
+            lines.append(f"**{title}**")
+            lines.append("")
+        body = body.strip()
+        if body:
+            lines.append(body)
+            lines.append("")
+        link = f"[去改稿 / 定稿]({d['page_url']})" if d.get("page_url") else "—"
+        lines.append(f"{d.get('version_label')} · {d.get('status')} · {link}")
+        lines.append("")
+    lines += ["---", "", "说明：每篇短讯的改稿、定稿、放弃都在自己的草稿页操作；点完几秒内自动处理，不用再手动 /pull。",
+              "定稿后存入腾讯文档「草稿箱」，不写微信公众号草稿、不发布公众号。"]
     return "\n".join(lines) + "\n"
 
 
