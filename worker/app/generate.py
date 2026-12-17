@@ -56,6 +56,36 @@ def _norm_text(s: str) -> str:
     return re.sub(r"[\s，。；：、！？\"“”‘’（）()·\-—,.!?;:]+", "", s or "")
 
 
+END_PUNCT = "。！？!?…\"”’」』）)"
+
+
+def trim_incomplete_tail(md: str) -> str:
+    """去掉正文末尾没写完的半句/残句（如「补丁在这一步」），保留完整句子。"""
+    text = (md or "").strip()
+    if not text:
+        return md or ""
+    lines = text.split("\n")
+    # 找最后一段非空内容（配图位/标题除外）
+    idx = len(lines) - 1
+    while idx >= 0:
+        s = lines[idx].strip()
+        if not s or s.startswith("#") or SLOT_RE.fullmatch(s) or s.startswith("!["):
+            idx -= 1
+            continue
+        break
+    if idx < 0:
+        return text + "\n"
+    tail = lines[idx].rstrip()
+    if tail and tail[-1] not in END_PUNCT:
+        pos = max(tail.rfind(ch) for ch in END_PUNCT)
+        if pos > 0:
+            lines[idx] = tail[:pos + 1].rstrip()
+        else:
+            lines[idx] = ""
+    out = "\n".join(lines).strip()
+    return out + "\n"
+
+
 def dedupe_short(md: str) -> str:
     """短讯去重：同一句/同一段换个说法重复写两遍时只留第一遍。"""
     lines = (md or "").strip().split("\n")
@@ -138,6 +168,7 @@ def run_pipeline(llm: LLM, topic: dict, dtype: str, style: str, mats: list[dict]
     draft = chk2.get("text") or draft
     if dtype == "短讯":
         draft = dedupe_short(draft)
+    draft = trim_incomplete_tail(draft)
     title, body = split_title(draft, topic["title"])
     # 配图 prompt
     slots = SLOT_RE.findall(body)
