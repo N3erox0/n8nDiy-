@@ -227,7 +227,8 @@ def desk_markdown(notices: list[dict], drafts: list[dict], at: datetime) -> str:
             lines.append(body)
             lines.append("")
         link = f"[去改稿 / 定稿]({d['page_url']})" if d.get("page_url") else "—"
-        lines.append(f"{d.get('version_label')} · {d.get('status')} · {link}")
+        st = "生成中" if d.get("status") == "修改中" else d.get("status")
+        lines.append(f"{d.get('version_label')} · {st} · {link}")
         lines.append("")
     return "\n".join(lines) + "\n"
 

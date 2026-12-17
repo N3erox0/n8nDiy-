@@ -155,6 +155,10 @@ JS = r"""
     '放弃':'已收到，正在标成已放弃…','重写':'已收到，正在重写一篇新的 v0.1…',
     '扩写长文':'已收到，正在按同一选题生成长文，稍后会出现在改稿台。'};
   function showAfter(){var a=document.getElementById('after');if(a){a.style.display='block';}}
+  if(document.body.getAttribute('data-status')==='修改中'){
+    setTimeout(bustReload,6000);
+    return;
+  }
   (function(){
     var p=getPending(); if(!p)return;
     if(Number(VER)>Number(p.ver||0)){
@@ -221,7 +225,7 @@ def page_html(d: dict, version_md: str, appendix_md: str, *, official_url: str |
     if gone:
         parts.append(f'<p class="notice">这篇已放弃。{_e(d.get("note") or "")}</p>')
     elif d.get("status") == "修改中":
-        parts.append('<p class="notice">正在按你的建议改写，几分钟后出下一版。</p>')
+        parts.append('<p class="notice warn">生成中：正在按你的建议改写，出下一版后本页会自动刷新。</p>')
     if changelog:
         items = "；".join(f"{x.get('status') or '已改'}：{x.get('what') or ''}" for x in changelog[:6])
         parts.append(f'<p class="notice">本版改动：{_e(items)}</p>')
@@ -243,7 +247,10 @@ def page_html(d: dict, version_md: str, appendix_md: str, *, official_url: str |
                      f'<div class="row"><a class="btn" href="{desk_href}">回到改稿台</a>'
                      f'<a class="btn" href="{next_href}">下一篇未完成草稿 →</a></div></section>')
     elif not gone:
-        if ver >= MAX_VERSION:
+        if d.get("status") == "修改中":
+            parts.append('<section class="box"><h2>生成中</h2>'
+                         '<p class="tip">这一版正在改写中，完成后本页会自动刷新成下一版，不用重复提交建议。</p></section>')
+        elif ver >= MAX_VERSION:
             parts.append(f'<section class="box"><h2>已改到 {_e(version_label(MAX_VERSION))}</h2>'
                          '<p class="tip">改了很多轮还不满意，建议重写一篇：按原选题、原文类和文风重新生成，从 v0.1 开始；这篇标成已放弃。</p>'
                          f'<form class="act" action="{action}" method="post">{hidden.format("重写")}'
@@ -256,27 +263,28 @@ def page_html(d: dict, version_md: str, appendix_md: str, *, official_url: str |
                          '<textarea name="note" maxlength="1000" placeholder="例：第二段太长，拆成两段；结尾写清影响谁"></textarea>'
                          f'<div class="row"><button type="submit" class="btn primary">提交修改建议，出 {_e(version_label(ver + 1))}</button></div>'
                          '<p class="msg" role="status"></p></form></section>')
-        # 操作区：在修改建议和定稿之间
-        actions = ['<section class="box" id="after"><h2>下一步</h2><div class="row">',
-                   f'<a class="btn" href="{desk_href}">回到改稿台</a>',
-                   f'<a class="btn" href="{next_href}">继续改下一篇 →</a>',
-                   '</div>']
-        if d.get("dtype") == "短讯":
-            actions.append(f'<form class="act" action="{action}" method="post" style="margin-top:12px">{hidden.format("扩写长文")}'
-                           '<div class="row"><button type="submit" class="btn">扩写长文（3000–5000 字）</button></div>'
-                           '<p class="msg" role="status"></p></form>')
-        actions.append('<p class="tip">提交建议后本页会显示改写进度并自动刷新；也可以先回改稿台或改下一篇。</p></section>')
-        parts.append("".join(actions))
-        parts.append(f'<section class="box"><h2>定稿 / 放弃</h2>'
-                     f'<p class="tip">定稿后标题改成 {FINAL_LABEL}，存入腾讯文档「草稿箱」；不写微信草稿、不发布公众号。</p>'
-                     '<div class="row">'
-                     f'<form class="act" action="{action}" method="post">{hidden.format("定稿")}'
-                     f'<button type="submit" class="btn ok">定稿（{_e(label)} → {FINAL_LABEL}）</button>'
-                     '<p class="msg" role="status"></p></form>'
-                     f'<form class="act" action="{action}" method="post">{hidden.format("放弃")}'
-                     '<button type="submit" class="btn bad">放弃这篇</button>'
-                     '<p class="msg" role="status"></p></form>'
-                     '</div></section>')
+        if d.get("status") != "修改中":
+            # 操作区：在修改建议和定稿之间
+            actions = ['<section class="box" id="after"><h2>下一步</h2><div class="row">',
+                       f'<a class="btn" href="{desk_href}">回到改稿台</a>',
+                       f'<a class="btn" href="{next_href}">继续改下一篇 →</a>',
+                       '</div>']
+            if d.get("dtype") == "短讯":
+                actions.append(f'<form class="act" action="{action}" method="post" style="margin-top:12px">{hidden.format("扩写长文")}'
+                               '<div class="row"><button type="submit" class="btn">扩写长文（3000–5000 字）</button></div>'
+                               '<p class="msg" role="status"></p></form>')
+            actions.append('<p class="tip">提交建议后本页会显示改写进度并自动刷新；也可以先回改稿台或改下一篇。</p></section>')
+            parts.append("".join(actions))
+            parts.append(f'<section class="box"><h2>定稿 / 放弃</h2>'
+                         f'<p class="tip">定稿后标题改成 {FINAL_LABEL}，存入腾讯文档「草稿箱」；不写微信草稿、不发布公众号。</p>'
+                         '<div class="row">'
+                         f'<form class="act" action="{action}" method="post">{hidden.format("定稿")}'
+                         f'<button type="submit" class="btn ok">定稿（{_e(label)} → {FINAL_LABEL}）</button>'
+                         '<p class="msg" role="status"></p></form>'
+                         f'<form class="act" action="{action}" method="post">{hidden.format("放弃")}'
+                         '<button type="submit" class="btn bad">放弃这篇</button>'
+                         '<p class="msg" role="status"></p></form>'
+                         '</div></section>')
     else:
         parts.append(f'<section class="box"><div class="row"><a class="btn" href="{desk_href}">回到改稿台</a>'
                      f'<a class="btn" href="{next_href}">继续改下一篇 →</a></div></section>')
@@ -284,7 +292,7 @@ def page_html(d: dict, version_md: str, appendix_md: str, *, official_url: str |
     return ("<!doctype html><html lang=\"zh-CN\"><head><meta charset=\"utf-8\">"
             "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1,viewport-fit=cover\">"
             f"<title>{_e(page_title)}</title><style>{CSS}</style></head>"
-            f'<body data-ver="{ver}"><main>{"".join(parts)}</main><script>{JS}</script></body></html>\n')
+            f'<body data-ver="{ver}" data-status="{_e(d.get("status") or "")}"><main>{"".join(parts)}</main><script>{JS}</script></body></html>\n')
 
 
 def page_name(d: dict, title: str) -> str:

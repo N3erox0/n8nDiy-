@@ -501,6 +501,20 @@ def publish_page(ctx: Ctx, did: str, note: str, quiet: bool = False) -> str | No
     return d["page_url"]
 
 
+def refresh_desk(ctx: Ctx, note: str) -> None:
+    """立即刷新改稿台列表（状态变化时也要立即可见）。"""
+    if not ctx.board.ready:
+        return
+    if not db.try_lock(ctx.c, "desk:publish"):
+        return
+    try:
+        ctx.board.publish_desk([], notify.active_drafts(ctx.c), note=note, quiet=True)
+    except Exception as e:  # noqa: BLE001
+        log.info("刷新改稿台失败：%s", e)
+    finally:
+        db.unlock(ctx.c, "desk:publish")
+
+
 # ====================================================================== 改稿、定稿
 
 def collect_signals(ctx: Ctx) -> list[tuple[str, dict]]:
@@ -664,6 +678,8 @@ def do_revise(ctx: Ctx, d: dict, suggestion: str) -> str:
         _set_draft(ctx, d["id"], status="待确认", revise_note=None)
         return "已到上限"
     _set_draft(ctx, d["id"], status="修改中", revise_note=suggestion)
+    publish_page(ctx, d["id"], "生成中", quiet=True)
+    refresh_desk(ctx, f"生成中：{short(d['title'], 16)}")
     prev = _latest_version(c, d["id"])
     fact_base = prev.get("fact_base") or ""
     extra_log: list[dict] = []
