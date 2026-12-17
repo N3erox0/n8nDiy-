@@ -66,9 +66,10 @@ def run_pipeline(llm: LLM, topic: dict, dtype: str, style: str, mats: list[dict]
     src = materials_text(topic, mats, official_md)
     # ① 事实底稿
     fact_base = llm.chat(prompts.load("fact_base"), src, temperature=0.1, max_tokens=6000)
-    voice_rules = prompts.load("voice")
+    # 个人 voice 主要用于长文；短讯用 flash 自己的规则（客观冷静、去人称）
+    voice_rules = prompts.load("voice") if dtype == "长文" else ""
     if dtype == "短讯":
-        write_name, style_txt = "flash", ""
+        write_name, style_txt = "flash", prompts.load("flash")
     else:
         style_name = "style_官方资讯" if dtype == "快讯" else f"style_{style}"
         style_txt = prompts.fill(style_name, opinion=opinion or "（无）", quotes=quotes or "（无）")
@@ -83,13 +84,14 @@ def run_pipeline(llm: LLM, topic: dict, dtype: str, style: str, mats: list[dict]
         user += "\n\n（本篇没有官方图，不要写【官方图】）"
     # 生成期就调用 human-writing（活人感写作，生成期规则），从第一稿起压住翻案腔和模板腔
     gen_rules = "\n\n生成期文风规则（human-writing，MIT 协议）：\n" + prompts.load("third_party/human-writing-gen")
-    draft = llm.chat(_system(write_name, "rules_common") + "\n\n个人写作风格档案（voice）：\n" + voice_rules
+    draft = llm.chat(_system(write_name, "rules_common")
+                     + ("\n\n个人写作风格档案（voice）：\n" + voice_rules if voice_rules else "")
                      + gen_rules + ("\n\n" + style_txt if style_txt else ""), user, temperature=0.6)
     # ③ 文风改写（短讯保留四段结构，只调表达）
     keep = f"作者备注/角度：{remark}（改写时保持这个角度）\n\n" if remark else ""
     restyle_sys = ("你是责任编辑。按下面的文风和规范改写稿件，事实、数字、引语、配图位一律不动，"
                    "只调整表达和段落组织。只输出改写后的完整 Markdown。\n\n" + keep + style_txt + "\n\n"
-                   + voice_rules + "\n\n" + prompts.load("rules_common"))
+                   + (voice_rules + "\n\n" if voice_rules else "") + prompts.load("rules_common"))
     draft = llm.chat(restyle_sys, draft, temperature=0.5)
     # ④ 事实核对
     chk1 = llm.chat_json(prompts.load("fact_check"), f"事实底稿：\n{fact_base}\n\n稿件：\n{draft}", temperature=0.1)
@@ -130,14 +132,16 @@ def run_pipeline(llm: LLM, topic: dict, dtype: str, style: str, mats: list[dict]
 
 
 def revise_with_llm(llm: LLM, fact_base: str, numbered_body: str, instructions: list[dict],
-                    user_edited: list[int], overall: str, context: str = "") -> dict:
+                    user_edited: list[int], overall: str, context: str = "", dtype: str = "长文") -> dict:
     lines = [f"[{i['idx']}] {i['kind']}：{i['text'] or '（无补充说明）'}" for i in instructions]
     user = (f"事实底稿：\n{fact_base}\n\n稿件（按块编号）：\n{numbered_body}\n\n"
             f"指令清单：\n{chr(10).join(lines) or '（无）'}\n\n"
             f"作者已改（不要动）：{', '.join(map(str, user_edited)) or '（无）'}\n\n"
             + (f"背景（只作参考，本次以整体意见为准）：\n{context}\n\n" if context else "")
             + f"整体意见：{overall or '（无）'}")
-    sys = (prompts.load("revise") + "\n\n个人写作风格档案（voice）：\n" + prompts.load("voice")
+    style_block = prompts.load("flash") if dtype == "短讯" else (
+        "\n\n个人写作风格档案（voice）：\n" + prompts.load("voice") if dtype == "长文" else "")
+    sys = (prompts.load("revise") + ("\n\n" + style_block if style_block else "")
            + "\n\n生成期文风规则（human-writing，MIT 协议）：\n" + prompts.load("third_party/human-writing-gen"))
     return llm.chat_json(sys, user, temperature=0.3)
 

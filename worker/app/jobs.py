@@ -574,11 +574,12 @@ def revise_context(c, d: dict) -> str:
     return "\n".join(lines)
 
 
-def _revise_plan(ctx: Ctx, fact_base: str, bs: list[str], suggestion: str, context: str) -> dict:
+def _revise_plan(ctx: Ctx, fact_base: str, bs: list[str], suggestion: str, context: str, dtype: str = "长文") -> dict:
     """长 JSON 偶尔解析失败：重试一次，还不行就抛出去（建议留在 revise_note 里等下次重试）。"""
     for attempt in (1, 2):
         try:
-            return generate.revise_with_llm(ctx.llm, fact_base, revise.numbered(bs), [], [], suggestion, context)
+            return generate.revise_with_llm(ctx.llm, fact_base, revise.numbered(bs), [], [], suggestion, context,
+                                            dtype=d["dtype"])
         except LLMError:
             if attempt == 2:
                 raise
@@ -613,7 +614,7 @@ def do_revise(ctx: Ctx, d: dict, suggestion: str) -> str:
         elif queries:
             extra_log.append({"status": "未改", "what": f"检索「{'、'.join(queries)}」没找到可用素材，相关要求没补"})
     bs = revise.blocks(prev.get("md") or "")
-    plan = _revise_plan(ctx, fact_base, bs, suggestion, revise_context(c, d))
+    plan = _revise_plan(ctx, fact_base, bs, suggestion, revise_context(c, d), d["dtype"])
     new_blocks, changed = revise.apply_plan(bs, plan, None)
     for i in changed:
         if i < len(new_blocks) and not new_blocks[i].startswith("#") and not draft_page.SLOT_RE.fullmatch(new_blocks[i]):
