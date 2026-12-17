@@ -465,10 +465,17 @@ def publish_page(ctx: Ctx, did: str, note: str, quiet: bool = False) -> str | No
     title = draft_page.body_of(v.get("md") or "")[0] or d["title"] or ""
     log_items = v.get("change_log") if v.get("label") != draft_page.FINAL_LABEL else None
     desk_url = ctx.board.url("desk") if ctx.board.ready else ""
-    nxt = c.execute("""SELECT d.page_url FROM drafts d JOIN leads l ON l.id=d.topic_id
-                       WHERE d.status='待确认' AND d.id <> %s AND d.dtype='短讯'
-                       ORDER BY coalesce(l.card_no,9999) LIMIT 1""", (did,)).fetchone()
-    next_url = (nxt.get("page_url") if nxt else "") or desk_url
+    nxt = None
+    if desk_url:
+        rows = c.execute("""SELECT d.id,d.page_url,l.card_no FROM drafts d JOIN leads l ON l.id=d.topic_id
+                            WHERE d.status NOT IN ('已放弃','已定稿') AND coalesce(d.page_url,'') <> ''
+                            ORDER BY coalesce(l.card_no,9999), d.created_at DESC""").fetchall()
+        ids = [r["id"] for r in rows]
+        if did in ids and len(rows) > 1:
+            nxt = rows[(ids.index(did) + 1) % len(rows)]
+        elif rows:
+            nxt = rows[0]
+    next_url = (nxt.get("page_url") if nxt and nxt["id"] != did else "") or desk_url
     page = draft_page.page_html(d, v.get("md") or "", v.get("appendix_md") or "", official_url=_official_url(t),
                                 changelog=log_items or None, desk_url=desk_url, next_url=next_url)
     try:

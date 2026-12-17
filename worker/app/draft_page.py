@@ -129,6 +129,7 @@ a.btn{text-decoration:none}
 .msg.bad{color:var(--bad)}
 .notice{background:var(--hi-bg);color:var(--hi);border-radius:10px;padding:10px 12px;font-size:14px;margin:0 0 12px}
 .notice.ok{background:#E8F5EC;color:var(--ok)}
+.navlink{font-size:14px;margin:0 0 10px}.navlink a{color:var(--hi);text-decoration:none}
 ul.push{margin:6px 0 0;padding-left:18px;font-size:15px}ul.push a{color:var(--hi)}
 """
 
@@ -221,6 +222,8 @@ def page_html(d: dict, version_md: str, appendix_md: str, *, official_url: str |
              '<p class="notice" id="state" style="display:none"></p>']
     desk_href = _e(desk_url or "#")
     next_href = _e(next_url or desk_url or "#")
+    parts.append(f'<p class="navlink"><a href="{desk_href}">← 回到改稿台</a>　·　'
+                 f'<a href="{next_href}">下一篇未完成草稿 →</a></p>')
     parts.append('<div class="box after" id="after" style="display:none"><h2>接下来</h2>'
                  '<div class="row">'
                  '<button type="button" class="btn" id="btn-wait">稍等片刻</button>'
