@@ -19,7 +19,7 @@ MAX_VERSION = 18           # v0.99
 FINAL_LABEL = "V1.0"
 ACT_TABLE = "act"
 ACT_COLUMNS = ["act", "note", "targets", "ver"]
-ACTS = ("改写", "定稿", "放弃", "重写")
+ACTS = ("改写", "定稿", "放弃", "重写", "扩写长文")
 SLOT_RE = re.compile(r"【配图(\d+)｜([^｜】]*)｜([^】]*)】")
 OFFICIAL_TOKEN = "【官方图】"
 
@@ -123,6 +123,7 @@ border:1px solid var(--rule);border-radius:10px;padding:10px 12px;resize:vertica
 .btn{font:inherit;font-size:15px;min-height:42px;padding:0 18px;border-radius:10px;cursor:pointer;
 border:1px solid var(--hi);background:transparent;color:var(--hi)}
 .btn.primary{background:var(--hi);color:#fff}.btn.ok{background:var(--ok);border-color:var(--ok);color:#fff}
+a.btn{text-decoration:none}
 .btn.bad{border-color:var(--bad);color:var(--bad)}.btn[disabled]{opacity:.45;cursor:default}
 .msg{font-size:14px;margin:8px 0 0;min-height:1.4em}.msg.ok{color:var(--ok)}.msg.warn{color:var(--warn)}
 .msg.bad{color:var(--bad)}
@@ -148,17 +149,24 @@ JS = r"""
   function clearPending(){try{sessionStorage.removeItem(PKEY);}catch(e){}}
   var DONE={'改写':'修改建议已收到，正在改写，出下一版后本页会自动刷新。',
     '定稿':'已收到定稿，正在存入腾讯文档「草稿箱」，本页稍后自动刷新。',
-    '放弃':'已收到，正在标成已放弃…','重写':'已收到，正在重写一篇新的 v0.1…'};
+    '放弃':'已收到，正在标成已放弃…','重写':'已收到，正在重写一篇新的 v0.1…',
+    '扩写长文':'已收到，正在按同一选题生成长文，稍后会出现在改稿台。'};
+  function showAfter(){var a=document.getElementById('after');if(a)a.style.display='block';}
+  var bw=document.getElementById('btn-wait');
+  if(bw)bw.addEventListener('click',function(){state('正在等待新版，本页会自动刷新。');
+    try{window.scrollTo({top:0,behavior:'smooth'});}catch(e){}});
   (function(){
     var p=getPending(); if(!p)return;
     if(Number(VER)>Number(p.ver||0)){
       clearPending();
       state(p.act==='改写'?('新版 '+curLabel()+' 已生成，请查看下方内容。'):'处理完成。','ok');
+      showAfter();
       return;
     }
     var waited=Math.floor((Date.now()-(p.at||Date.now()))/1000);
     if(waited>420){clearPending();return;}
     lockAll('已提交，正在处理…（已等待 '+waited+' 秒）本页会自动刷新，不用重复提交。');
+    showAfter();
     setTimeout(function(){location.reload();},6000);
   })();
   each(document.querySelectorAll('form.act'),function(f){
@@ -176,8 +184,12 @@ JS = r"""
         .then(function(x){
           if(!x.ok){var c=x.b&&x.b.error&&x.b.error.code;var e=new Error(c==='append_rate_limited'?'点得太快了，稍等再点。':
             (x.status===403?'需要用你自己的活页账号打开（服务号里的链接）。':'没提交上，再点一次。'));throw e;}
+          if(row.act==='扩写长文'){
+            lockAll(DONE[row.act]);showAfter();return;
+          }
           setPending({ver:VER,act:row.act,at:Date.now()});
           lockAll(DONE[row.act]||'已收到。');
+          showAfter();
           setTimeout(function(){location.reload();},6000);
         })['catch'](function(e){if(b)b.disabled=false;say(f,'bad',e.message);});
     });
@@ -192,7 +204,8 @@ JS = r"""
 
 
 def page_html(d: dict, version_md: str, appendix_md: str, *, official_url: str | None = None,
-              changelog: list[dict] | None = None) -> str:
+              changelog: list[dict] | None = None, desk_url: str | None = None,
+              next_url: str | None = None) -> str:
     """d：drafts 行（含 version、version_label、status、pushes、dtype、style、words、image_slots）。"""
     final = d.get("status") == "已定稿"
     gone = d.get("status") in ("已放弃",)
@@ -206,6 +219,14 @@ def page_html(d: dict, version_md: str, appendix_md: str, *, official_url: str |
             + f' · {_e(d.get("id"))}')
     parts = [f'<p class="meta">{meta}</p>', f"<h1>{_e(title)}</h1>",
              '<p class="notice" id="state" style="display:none"></p>']
+    desk_href = _e(desk_url or "#")
+    next_href = _e(next_url or desk_url or "#")
+    parts.append('<div class="box after" id="after" style="display:none"><h2>接下来</h2>'
+                 '<div class="row">'
+                 '<button type="button" class="btn" id="btn-wait">稍等片刻</button>'
+                 f'<a class="btn" href="{desk_href}">回到改稿台</a>'
+                 f'<a class="btn" href="{next_href}">继续改下一篇</a>'
+                 '</div><p class="tip">稍等片刻：留在本页等新版自动刷新；也可以先去改别的。</p></div>')
     if gone:
         parts.append(f'<p class="notice">这篇已放弃。{_e(d.get("note") or "")}</p>')
     elif d.get("status") == "修改中":
@@ -247,6 +268,12 @@ def page_html(d: dict, version_md: str, appendix_md: str, *, official_url: str |
                      f'<form class="act" action="{action}" method="post">{hidden.format("放弃")}'
                      '<div class="row"><button type="submit" class="btn bad">放弃这篇</button></div>'
                      '<p class="msg" role="status"></p></form></section>')
+        if d.get("dtype") == "短讯":
+            parts.append(f'<section class="box"><h2>扩写长文</h2>'
+                         '<p class="tip">短讯可独立发布；想写长文的话，按同一选题和素材另起一篇 3000–5000 字长文，从 v0.1 开始。</p>'
+                         f'<form class="act" action="{action}" method="post">{hidden.format("扩写长文")}'
+                         '<div class="row"><button type="submit" class="btn">扩写长文</button></div>'
+                         '<p class="msg" role="status"></p></form></section>')
     page_title = f"{label}｜{title}"
     return ("<!doctype html><html lang=\"zh-CN\"><head><meta charset=\"utf-8\">"
             "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1,viewport-fit=cover\">"

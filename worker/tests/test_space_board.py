@@ -30,6 +30,7 @@ def test_field_defs_have_properties():
 def test_lead_action_and_card_html():
     assert board.parse_lead_action({"tid": "T20261217-01", "act": "勾选"}) == {
         "tid": "T20261217-01", "act": "勾选"}
+    assert board.parse_lead_action({"tid": "T20261217-01", "act": "勾选长文"})["act"] == "勾选长文"
     assert board.parse_lead_action({"tid": "T20261217-01", "act": "生文"}) is None
     leads = [{"id": "T20261217-01", "title": "OpenAI 发布 GPT-6 <b>", "url": "https://openai.com/gpt6",
               "source": "OpenAI", "category": "模型发布/更新", "direction": "",
@@ -41,7 +42,7 @@ def test_lead_action_and_card_html():
     h = board.leads_html(datetime(2026, 12, 17, 8, tzinfo=TZ), leads)
     assert "模型发布/更新" in h and "行业应用·金融" in h
     assert "OpenAI 发布 GPT-6 &lt;b&gt;" in h and "一手链接" in h and "300 个网点" in h
-    assert 'name="tid" value="T20261217-01"' in h and 'action="./_data/lead_act"' in h and "勾选这个选题" in h
+    assert 'name="tid" value="T20261217-01"' in h and 'action="./_data/lead_act"' in h and "勾选 · 出短讯" in h and "勾选 · 出长文" in h
     assert "确认生文" not in h and "移入待选" not in h
 
 

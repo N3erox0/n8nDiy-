@@ -40,10 +40,10 @@ LEAD_ACT_COLUMNS = ["tid", "act"]
 
 
 def parse_lead_action(values: dict) -> dict | None:
-    """选题卡「勾选」按钮的一行提交：{tid, act: 勾选}。"""
+    """选题卡「勾选」按钮的一行提交：{tid, act: 勾选 | 勾选长文}。"""
     m = TID_RE.search(str(values.get("tid") or ""))
     act = str(values.get("act") or "").strip()
-    if not m or act != "勾选":
+    if not m or act not in ("勾选", "勾选长文"):
         return None
     return {"tid": m.group(0), "act": act}
 
@@ -88,7 +88,7 @@ CARD_JS = r"""
   function lock(a){each(all('button',a),function(x){x.disabled=true;});}
   function done(a){
     lock(a);
-    say(a,'ok','已勾选。在 OpenClaw 发 /pull 后写进腾讯文档「自动工作流-选题卡」，并生成约 140 字短讯。');
+    say(a,'ok','已收到，几秒内写进腾讯文档「自动工作流-选题卡」并生成短讯或长文。');
   }
   function explain(e){
     var c=(e&&e.code)||'';
@@ -116,7 +116,7 @@ CARD_JS = r"""
     });
   });
   if(/[?&]space_submitted=lead_act/.test(location.search)){
-    var bn=document.getElementById('banner');bn.textContent='已收到，发 /pull 后处理。';bn.style.display='block';
+    var bn=document.getElementById('banner');bn.textContent='已收到，几秒内自动处理。';bn.style.display='block';
   }
   if(window.fetch)fetch(T+'.json',{cache:'no-store'}).then(function(r){return r.ok?r.json():null;}).then(function(d){
     var rows=(d&&d.rows)||[];
@@ -144,9 +144,12 @@ def _lead_block(n: int, t: dict) -> str:
     url = t.get("url") or ""
     link = (f'<li><span>一手链接</span><a href="{_e(url)}" target="_blank" rel="noopener">'
             f'{_e(t.get("source") or url)}</a></li>' if url.startswith("http") else "")
-    hidden = f'<input type="hidden" name="tid" value="{tid}"><input type="hidden" name="act" value="勾选">'
-    form = (f'<form class="act" action="./_data/{LEAD_ACT_TABLE}" method="post">{hidden}'
-            f'<button type="submit" class="btn">勾选这个选题</button></form>')
+    h1 = f'<input type="hidden" name="tid" value="{tid}"><input type="hidden" name="act" value="勾选">'
+    h2 = f'<input type="hidden" name="tid" value="{tid}"><input type="hidden" name="act" value="勾选长文">'
+    form = (f'<form class="act" action="./_data/{LEAD_ACT_TABLE}" method="post" style="display:inline-block;margin-right:8px">{h1}'
+            f'<button type="submit" class="btn">勾选 · 出短讯</button></form>'
+            f'<form class="act" action="./_data/{LEAD_ACT_TABLE}" method="post" style="display:inline-block">{h2}'
+            f'<button type="submit" class="btn">勾选 · 出长文</button></form>')
     return (f'<article class="topic" data-tid="{tid}">'
             f'<h3><span class="no">{n}</span>{_e(t.get("title"))}</h3>'
             f'<div class="tags"><b>{_e(tag)}</b>｜{_e(t.get("source") or "")}｜{_e(fmt_time(t.get("published_at")))}</div>'
@@ -188,7 +191,7 @@ def leads_html(when: datetime, leads: list[dict]) -> str:
             "<p class=\"banner\" id=\"banner\" style=\"display:none\"></p>"
             + "".join(body)
             + "<p class=\"hint\">只把勾选过的选题写进腾讯文档「自动工作流-选题卡」，并自动生成约 140 字短讯；"
-              "勾完在 OpenClaw 发 /pull 才处理（不拉不写）。</p>"
+              "勾完几秒内自动处理，无需手动 /pull。</p>"
             f"</main><script>{CARD_JS}</script></body></html>\n")
 
 

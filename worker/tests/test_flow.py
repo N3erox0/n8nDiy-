@@ -211,7 +211,7 @@ def test_full_aihot_flow(env, monkeypatch):
     # WF-01 AIHOT：三门槛过滤后两位候选（a2 没有数字点，被门槛 3 丢掉）
     s = jobs.job_leads(ctx())
     assert s["fetched"] == 3 and s["passed"] == 2 and len(s["saved"]) == 2
-    assert "OpenAI 发布 GPT-6" in bd.cards[-1] and "勾选这个选题" in bd.cards[-1]
+    assert "OpenAI 发布 GPT-6" in bd.cards[-1] and "勾选 · 出短讯" in bd.cards[-1]
     assert "a2" not in " ".join(s["saved"])
     leads = {r["title"]: r for r in c.execute("SELECT * FROM leads ORDER BY id").fetchall()}
     assert set(leads) == {"OpenAI 发布 GPT-6", "某银行用大模型做风控"}

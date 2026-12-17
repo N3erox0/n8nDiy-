@@ -162,6 +162,17 @@ def _lead_topic(ctx: Ctx, lead: dict) -> dict:
     return c.execute("SELECT * FROM topics WHERE id=%s", (lead["id"],)).fetchone()
 
 
+def make_long(ctx: Ctx, lead: dict) -> str:
+    """用勾选的 AIHOT 线索生成一篇长文（dtype=长文）。"""
+    t = _lead_topic(ctx, lead)
+    did = make_draft(ctx, t, "长文", "官方资讯", "", lead.get("remark") or "", lookup=False)
+    ctx.c.execute("UPDATE leads SET status='已生成', updated_at=now() WHERE id=%s", (lead["id"],))
+    ctx.c.execute("UPDATE topics SET status='已出稿', updated_at=now() WHERE id=%s", (lead["id"],))
+    if lead.get("sheet_record_id"):
+        ctx.sheet_update("选题卡", lead["sheet_record_id"], {"状态": "扩写中"})
+    return did
+
+
 def make_short(ctx: Ctx, lead: dict) -> str:
     """用勾选的 AIHOT 线索生成约 140 字短讯（dtype=短讯）。"""
     t = _lead_topic(ctx, lead)
@@ -201,7 +212,8 @@ def job_generate(ctx: Ctx, **_) -> dict:
     skipped: list[str] = []
     seen: set[str] = set()
     for a in acts:
-        if a.get("act") != "勾选":
+        act = a.get("act")
+        if act not in ("勾选", "勾选长文"):
             continue
         lid = a["tid"]
         if lid in seen:
@@ -220,7 +232,7 @@ def job_generate(ctx: Ctx, **_) -> dict:
             continue
         try:
             ensure_lead_sheet(ctx, lead)
-            did = make_short(ctx, lead)
+            did = make_long(ctx, lead) if act == "勾选长文" else make_short(ctx, lead)
             done.append(did)
         except Exception as e:  # noqa: BLE001
             log.exception("短讯生成失败")
@@ -452,8 +464,13 @@ def publish_page(ctx: Ctx, did: str, note: str, quiet: bool = False) -> str | No
     t = c.execute("SELECT official FROM topics WHERE id=%s", (d["topic_id"],)).fetchone()
     title = draft_page.body_of(v.get("md") or "")[0] or d["title"] or ""
     log_items = v.get("change_log") if v.get("label") != draft_page.FINAL_LABEL else None
+    desk_url = ctx.board.url("desk") if ctx.board.ready else ""
+    nxt = c.execute("""SELECT d.page_url FROM drafts d JOIN leads l ON l.id=d.topic_id
+                       WHERE d.status='待确认' AND d.id <> %s AND d.dtype='短讯'
+                       ORDER BY coalesce(l.card_no,9999) LIMIT 1""", (did,)).fetchone()
+    next_url = (nxt.get("page_url") if nxt else "") or desk_url
     page = draft_page.page_html(d, v.get("md") or "", v.get("appendix_md") or "", official_url=_official_url(t),
-                                changelog=log_items or None)
+                                changelog=log_items or None, desk_url=desk_url, next_url=next_url)
     try:
         r = ctx.board.publish_draft(d["page_id"], page, draft_page.page_name(d, title), note, quiet)
     except Exception as e:
@@ -521,6 +538,8 @@ def handle_signal(ctx: Ctx, d: dict, s: dict, retry: bool = False) -> str:
             return do_abandon(ctx, d)
         if act == "重写":
             return do_rewrite(ctx, d)
+        if act == "扩写长文":
+            return do_expand_long(ctx, d)
     except Exception as e:  # noqa: BLE001
         log.exception("改稿失败")
         kept = act == "改写" and bool(s.get("note"))
@@ -694,6 +713,21 @@ def do_abandon(ctx: Ctx, d: dict) -> str:
         safe(ctx.board.forget_draft, d["page_id"])
     notify.add(ctx.c, "提示", f"已放弃：{short(d['title'], 24)}", d["page_url"])
     return "已放弃"
+
+
+def do_expand_long(ctx: Ctx, d: dict) -> str:
+    """短讯草稿页点「扩写长文」：同一选题另起一篇长文草稿。"""
+    c = ctx.c
+    ex = c.execute("SELECT id FROM drafts WHERE topic_id=%s AND dtype='长文' AND status <> '已放弃' LIMIT 1",
+                   (d["topic_id"],)).fetchone()
+    if ex:
+        return f"长文已存在：{ex['id']}"
+    t = c.execute("SELECT * FROM topics WHERE id=%s", (d["topic_id"],)).fetchone()
+    new = make_draft(ctx, t, "长文", "官方资讯", d.get("opinion") or "", d.get("topic_remark") or "", lookup=False)
+    lead = c.execute("SELECT sheet_record_id FROM leads WHERE id=%s", (d["topic_id"],)).fetchone()
+    if lead and lead.get("sheet_record_id"):
+        ctx.sheet_update("选题卡", lead["sheet_record_id"], {"状态": "扩写中"})
+    return f"已生成长文：{new}"
 
 
 def do_rewrite(ctx: Ctx, d: dict) -> str:
