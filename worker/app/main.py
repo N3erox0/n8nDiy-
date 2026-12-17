@@ -21,7 +21,7 @@ from fastapi import Body, Depends, FastAPI, Header, HTTPException, Query
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ValidationError
 
-from . import config, db, monitor, notify
+from . import config, db, monitor, notify, watcher
 from .clients.deepseek import LLMError
 from .hooks import GenerateRequest, HookError, ReviseRequest, hook_generate, hook_revise
 from .jobs import JOBS, Ctx
@@ -45,6 +45,10 @@ def auth(x_worker_token: str | None = Header(default=None)) -> None:
 @app.on_event("startup")
 def _startup() -> None:
     db.init_schema()
+    try:
+        watcher.start(run_job)
+    except Exception as e:  # noqa: BLE001
+        log.warning("活页监听启动失败：%s", e)
 
 
 def _parse_at(at: str | None) -> datetime | None:

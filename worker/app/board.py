@@ -153,10 +153,22 @@ def _lead_block(n: int, t: dict) -> str:
             f'<div class="ops">{form}</div><p class="msg" role="status"></p></article>')
 
 
-def leads_html(when: datetime, leads: list[dict]) -> str:
-    """AIHOT 候选线索的勾选页：按 6 类选题口径分组，每组内保持事件大小顺序。"""
+def ordered_leads(leads: list[dict]) -> list[dict]:
+    """选题卡上的显示顺序（也是评论里「第几条」的编号顺序）。"""
     groups: dict[str, list[dict]] = {}
     for t in leads:
+        groups.setdefault(t.get("category") or "其他", []).append(t)
+    out: list[dict] = []
+    for cat in sorted(groups, key=lambda c: CATEGORY_ORDER.get(c, 99)):
+        out.extend(groups[cat])
+    return out
+
+
+def leads_html(when: datetime, leads: list[dict]) -> str:
+    """AIHOT 候选线索的勾选页：按 6 类选题口径分组，每组内保持事件大小顺序。"""
+    ordered = ordered_leads(leads)
+    groups: dict[str, list[dict]] = {}
+    for t in ordered:
         groups.setdefault(t.get("category") or "其他", []).append(t)
     body: list[str] = []
     n = 0

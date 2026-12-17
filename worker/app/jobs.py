@@ -185,6 +185,11 @@ def job_generate(ctx: Ctx, **_) -> dict:
     读选题卡里勾选的线索 → 写新选题卡表 → 自动生成短讯草稿。"""
     c = ctx.c
     acts = ctx.board.read_lead_actions() if ctx.board.ready else []
+    # 评论区指令选的选题会先标成「已勾选」，这里一并处理
+    got_ids = {a["tid"] for a in acts if a.get("act") == "勾选"}
+    for row in c.execute("SELECT id FROM leads WHERE status='已勾选' ORDER BY id").fetchall():
+        if row["id"] not in got_ids:
+            acts.append({"tid": row["id"], "act": "勾选"})
     done: list[str] = []
     skipped: list[str] = []
     seen: set[str] = set()
@@ -199,11 +204,11 @@ def job_generate(ctx: Ctx, **_) -> dict:
         if not lead:
             skipped.append(f"{lid}：找不到线索")
             continue
-        if lead["status"] != "候选":
+        if lead["status"] not in ("候选", "已勾选"):
             skipped.append(f"{lid}：{lead['status']}，跳过")
             continue
         got = c.execute("""UPDATE leads SET status='已勾选', updated_at=now()
-                           WHERE id=%s AND status='候选' RETURNING id""", (lid,)).fetchone()
+                           WHERE id=%s AND status IN ('候选','已勾选') RETURNING id""", (lid,)).fetchone()
         if not got:
             continue
         try:
