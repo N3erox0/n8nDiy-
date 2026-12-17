@@ -579,7 +579,7 @@ def _revise_plan(ctx: Ctx, fact_base: str, bs: list[str], suggestion: str, conte
     for attempt in (1, 2):
         try:
             return generate.revise_with_llm(ctx.llm, fact_base, revise.numbered(bs), [], [], suggestion, context,
-                                            dtype=d["dtype"])
+                                            dtype=dtype)
         except LLMError:
             if attempt == 2:
                 raise
