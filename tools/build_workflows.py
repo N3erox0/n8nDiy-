@@ -16,6 +16,7 @@ WORKER = "http://worker:8000"
 
 WORKFLOWS = [
     ("cfWF01aihot00001", "WF-01 AIHOT 线索选题卡", True, [("每天08:10", "10 8 * * *", "leads")]),
+    ("cfWF02pull000001", "WF-02 自动拉取勾选与改稿", False, [("每分钟", "* * * * *", "pull")]),
     ("cfWF07cleanup001", "WF-07 清理", True, [("每天00:30", "30 0 * * *", "cleanup")]),
     ("cfWF08review0001", "WF-08 每周写作回顾", True, [("每周一09:00", "0 9 * * 1", "writing_review")]),
 ]

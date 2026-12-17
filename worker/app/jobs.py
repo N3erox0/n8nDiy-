@@ -767,8 +767,13 @@ def job_test_push(ctx: Ctx, **_) -> dict:
     return {"queued": True}
 
 
+def job_pull(ctx: Ctx, **_) -> dict:
+    """自动拉取：处理选题卡勾选 + 草稿页按钮（定时每分钟跑）。"""
+    return {"generate": job_generate(ctx), "revise": job_revise(ctx)}
+
+
 JOBS: dict[str, Callable[..., dict]] = {
-    "leads": job_leads, "generate": job_generate, "revise": job_revise, "cleanup": job_cleanup,
-    "setup": job_setup, "selftest": job_selftest, "test_push": job_test_push,
+    "leads": job_leads, "pull": job_pull, "generate": job_generate, "revise": job_revise,
+    "cleanup": job_cleanup, "setup": job_setup, "selftest": job_selftest, "test_push": job_test_push,
     "writing_review": job_writing_review,
 }
